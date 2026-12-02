@@ -56,7 +56,8 @@ beim Start automatisch; bereits gesetzte Umgebungsvariablen haben Vorrang.
 Ohne Datenbankkonfiguration funktionieren Health-Endpunkt und statische Dateien
 weiterhin; die Raum-API liefert dann `503`.
 
-Verfügbar: `GET /api/rooms`, optional `?minCapacity=10`, und
+Verfügbar: `GET /api/rooms`, optional mit `?minCapacity=10` und/oder
+`?equipment=Beamer&equipment=Whiteboard` (alle Ausstattungen erforderlich), und
 `GET /api/rooms/:id`. [API-Vertrag und Fehlerformat](docs/api.md).
 Das Frontend verwendet weiterhin Demo-Daten.
 

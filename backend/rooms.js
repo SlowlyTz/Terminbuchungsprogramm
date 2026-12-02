@@ -36,18 +36,38 @@ function positiveInteger(value, name, max) {
   return Number(value);
 }
 
+function equipmentNames(value) {
+  if (value === undefined) return [];
+  const values = Array.isArray(value) ? value : [value];
+  if (values.length > 20 || values.some((name) =>
+    typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 100)) {
+    throw new HttpError(400, 'INVALID_INPUT', 'equipment erlaubt bis zu 20 Ausstattungsnamen mit jeweils 1 bis 100 Zeichen.');
+  }
+  return [...new Set(values.map((name) => name.trim()))];
+}
+
 export function createRoomsRouter(database) {
   const router = Router();
 
   router.get('/', async (req, res) => {
-    if (Object.keys(req.query).some((key) => key !== 'minCapacity')) {
-      throw new HttpError(400, 'INVALID_INPUT', 'Erlaubter Filter: minCapacity.');
+    if (Object.keys(req.query).some((key) => !['minCapacity', 'equipment'].includes(key))) {
+      throw new HttpError(400, 'INVALID_INPUT', 'Erlaubte Filter: minCapacity, equipment.');
     }
     const minCapacity = req.query.minCapacity === undefined
       ? 0 : positiveInteger(req.query.minCapacity, 'minCapacity', 65535);
+    const equipment = equipmentNames(req.query.equipment);
+    // Each requested item must exist. Keep the display join above unfiltered so
+    // matching rooms still include their complete equipment list in the response.
+    const equipmentConditions = equipment.map(() => `
+      AND EXISTS (
+        SELECT 1 FROM room_equipment required_re
+        JOIN equipment required_e ON required_e.equipment_id = required_re.equipment_id
+        WHERE required_re.room_id = r.room_id AND required_re.is_active = 1
+          AND required_e.is_active = 1 AND required_e.name = ?
+      )`).join('');
     const rows = await database.execute(
-      `${selectRooms} AND r.capacity >= ? ORDER BY r.name, r.room_id, e.name`,
-      [minCapacity],
+      `${selectRooms} AND r.capacity >= ? ${equipmentConditions} ORDER BY r.name, r.room_id, e.name`,
+      [minCapacity, ...equipment],
     );
     res.json(toRooms(rows));
   });

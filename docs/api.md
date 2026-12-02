@@ -9,7 +9,15 @@ Session-Anmeldung und Rechteprüfung ergänzt werden.
 - `GET /api/rooms`: aktive Räume, sortiert nach Name und ID.
 - `GET /api/rooms?minCapacity=10`: Räume mit mindestens zehn Plätzen.
   Der optionale Filter akzeptiert ganze Zahlen von 1 bis 65535.
-  Unbekannte oder mehrfach angegebene Filter ergeben `400`.
+  Ein mehrfach angegebener Kapazitätsfilter ergibt `400`.
+- `GET /api/rooms?equipment=Beamer&equipment=Whiteboard`: nur Räume, die **alle**
+  angefragten Ausstattungen besitzen. Mit `minCapacity` kombinierbar.
+  `equipment` darf bis zu 20-mal angegeben werden, mit je 1 bis 100 Zeichen.
+  Leerzeichen am Anfang und Ende werden entfernt, doppelte Namen zusammengefasst.
+  Leere oder zu lange Namen sowie unbekannte Filter ergeben `400`.
+  Die Namenssuche verwendet die Kollation der Datenbank (im vorhandenen Schema
+  ohne Unterscheidung von Groß- und Kleinschreibung). Inaktive Ausstattungen und
+  inaktive Zuordnungen zählen nicht. Unbekannte Ausstattungen ergeben `[]`.
 - `GET /api/rooms/:id`: ein aktiver Raum; unbekannte oder inaktive Räume ergeben
   `404`. Die ID muss eine ganze Zahl von 1 bis 4294967295 sein.
 
@@ -29,6 +37,8 @@ Die Liste enthält diese Objekte als Array, bei keinem Treffer `[]`.
 Eine fehlende Etage wird als `""` geliefert. Nur aktive Ausstattungen und aktive
 Raumzuordnungen werden berücksichtigt. Ausstattungsnamen werden nicht mehrfach
 ausgegeben; Mengen spielen in diesem DTO keine Rolle.
+Auch bei aktivem Ausstattungsfilter enthält jeder Treffer seine vollständige
+aktive Ausstattung, nicht nur die angefragten Merkmale.
 
 ## Health und Fehler
 
