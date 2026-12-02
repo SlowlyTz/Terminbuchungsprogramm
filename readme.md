@@ -47,7 +47,18 @@ npm run build         # Build nach frontend/dist
 cd backend
 npm install
 npm run dev           # http://localhost:3000, liefert frontend/dist aus, falls vorhanden
+npm test              # HTTP-API-Tests, keine laufende Datenbank nötig
 ```
+
+Für die Raum-API vor dem Start `backend/.env.example` nach `backend/.env` kopieren
+und die lokalen Datenbank-Zugangsdaten eintragen. Das Backend lädt diese Datei
+beim Start automatisch; bereits gesetzte Umgebungsvariablen haben Vorrang.
+Ohne Datenbankkonfiguration funktionieren Health-Endpunkt und statische Dateien
+weiterhin; die Raum-API liefert dann `503`.
+
+Verfügbar: `GET /api/rooms`, optional `?minCapacity=10`, und
+`GET /api/rooms/:id`. [API-Vertrag und Fehlerformat](docs/api.md).
+Das Frontend verwendet weiterhin Demo-Daten.
 
 ## Datenbank
 
@@ -66,3 +77,15 @@ DB_NAME=raumbuchung
 DB_USER=raumbuchung
 DB_PASSWORD=geheim
 ```
+
+Danach das vorhandene Schema mit einem Datenbank-Admin importieren und bei Bedarf
+die Seed-Dateien in nummerierter Reihenfolge laden:
+
+```bash
+mariadb -u root -p < db/010_init_db.sql
+# Optional: Testdaten; auf einer frischen Datenbank einmalig ausführen.
+for file in db/02*.sql; do mariadb -u root -p raumbuchung < "$file"; done
+```
+
+Der Anwendungsbenutzer benötigt keine DDL-Rechte. Die Backend-Verbindungen
+verwenden UTC.
