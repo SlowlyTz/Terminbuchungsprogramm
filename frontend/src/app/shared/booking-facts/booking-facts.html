@@ -1,0 +1,59 @@
+@let b = booking();
+
+<dl class="facts__list">
+  <dt><i class="pi pi-calendar" aria-hidden="true"></i> Datum</dt>
+  <dd>{{ b.start | date: 'EEEE, d. MMMM y' }}</dd>
+
+  <dt><i class="pi pi-clock" aria-hidden="true"></i> Uhrzeit</dt>
+  <dd>{{ b.start | date: 'HH:mm' }}–{{ b.end | date: 'HH:mm' }} Uhr</dd>
+
+  <dt><i class="pi pi-building" aria-hidden="true"></i> Raum</dt>
+  <dd>
+    @if (room(); as r) {
+      <strong>{{ r.name }}</strong>
+      <span class="facts__muted">{{ r.floor }} · bis {{ r.capacity }} Personen</span>
+      <span class="facts__tags">
+        @for (e of r.equipment; track e) {
+          <p-tag [value]="e" severity="secondary" />
+        }
+      </span>
+    } @else {
+      Raum nicht mehr vorhanden
+    }
+  </dd>
+
+  <dt><i class="pi pi-user" aria-hidden="true"></i> {{ personLabel() }}</dt>
+  <dd>{{ isOwn() ? b.userName + ' (Sie)' : b.userName }}</dd>
+
+  <dt><i class="pi pi-users" aria-hidden="true"></i> Vor Ort</dt>
+  <dd>
+    @if (b.invitees.length === 0) {
+      <span class="facts__muted">niemand eingeladen</span>
+    } @else {
+      <ng-container *ngTemplateOutlet="people; context: { $implicit: b.invitees }" />
+    }
+  </dd>
+
+  @if (b.online) {
+    <dt><i class="pi pi-video" aria-hidden="true"></i> Online</dt>
+    <dd>
+      @if (b.onlineInvitees.length === 0) {
+        <span class="facts__muted">Videokonferenz, noch niemand zugeschaltet</span>
+      } @else {
+        <ng-container *ngTemplateOutlet="people; context: { $implicit: b.onlineInvitees }" />
+      }
+    </dd>
+  }
+</dl>
+
+<ng-template #people let-list>
+  <ul class="facts__invitees">
+    @for (i of list; track i.id) {
+      <li>
+        <span class="facts__invitee-name">{{ i.name }}</span>
+        <span class="facts__muted">{{ i.department }}</span>
+        <p-tag [value]="status(i.status).label" [icon]="status(i.status).icon" [severity]="status(i.status).severity" />
+      </li>
+    }
+  </ul>
+</ng-template>

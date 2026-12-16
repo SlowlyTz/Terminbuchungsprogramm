@@ -1,3 +1,4 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { registerLocaleData } from '@angular/common';
 import localeDe from '@angular/common/locales/de';
 import { ApplicationConfig, LOCALE_ID, provideBrowserGlobalErrorListeners } from '@angular/core';
@@ -7,6 +8,7 @@ import { provideOptimus } from '@openng/optimus-ui/config';
 import Aura from '@openng/optimus-ui-themes/aura';
 
 import { routes } from './app.routes';
+import { authInterceptor } from './core/auth.interceptor';
 
 registerLocaleData(localeDe);
 
@@ -14,6 +16,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withComponentInputBinding()),
+    provideHttpClient(withInterceptors([authInterceptor])),
     MessageService,
     { provide: LOCALE_ID, useValue: 'de' },
     provideOptimus({
@@ -33,7 +36,7 @@ export const appConfig: ApplicationConfig = {
         today: 'Heute',
         clear: 'Leeren',
         emptyMessage: 'Keine Einträge',
-        emptyFilterMessage: 'Kein Raum gefunden',
+        emptyFilterMessage: 'Keine Treffer',
         searchMessage: '{0} Ergebnisse',
         selectionMessage: '{0} ausgewählt',
         emptySelectionMessage: 'Nichts ausgewählt',

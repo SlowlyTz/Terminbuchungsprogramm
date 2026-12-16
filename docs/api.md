@@ -1,80 +1,146 @@
-# Backend-API – aktueller Stand
+# Backend-API
 
-Basis: `/api`. Antworten sind JSON. Die Raum-Endpunkte sind vorerst ohne Anmeldung
-lesbar. Schreibzugriffe gibt es noch nicht. Vor einer produktiven Nutzung müssen
-Session-Anmeldung und Rechteprüfung ergänzt werden.
+Basis: `/api`, JSON. Zeiten sind ISO 8601 in UTC (`2026-12-16T08:00:00.000Z`).
+Alle Endpunkte außer `health`, `config`, `auth/login` und `auth/logout` brauchen eine
+Anmeldung, alles unter `/admin` zusätzlich die Admin-Rolle.
 
-## Räume
+Die Anmeldung läuft über ein Session-Cookie (`raumbuchung.sid`, httpOnly,
+SameSite=Lax, über HTTPS auch Secure). Konto und Rolle werden bei jeder Anfrage
+neu gelesen: Sperren und Rollenwechsel wirken sofort.
 
-- `GET /api/rooms`: aktive Räume, sortiert nach Name und ID.
-- `GET /api/rooms?minCapacity=10`: Räume mit mindestens zehn Plätzen.
-  Der optionale Filter akzeptiert ganze Zahlen von 1 bis 65535.
-  Ein mehrfach angegebener Kapazitätsfilter ergibt `400`.
-- `GET /api/rooms?equipment=Beamer&equipment=Whiteboard`: nur Räume, die **alle**
-  angefragten Ausstattungen besitzen. Mit `minCapacity` kombinierbar.
-  `equipment` darf bis zu 20-mal angegeben werden, mit je 1 bis 100 Zeichen.
-  Leerzeichen am Anfang und Ende werden entfernt, doppelte Namen zusammengefasst.
-  Leere oder zu lange Namen sowie unbekannte Filter ergeben `400`.
-  Die Namenssuche verwendet die Kollation der Datenbank (im vorhandenen Schema
-  ohne Unterscheidung von Groß- und Kleinschreibung). Inaktive Ausstattungen und
-  inaktive Zuordnungen zählen nicht. Unbekannte Ausstattungen ergeben `[]`.
-- `GET /api/rooms/:id`: ein aktiver Raum; unbekannte oder inaktive Räume ergeben
-  `404`. Die ID muss eine ganze Zahl von 1 bis 4294967295 sein.
+Schreibende Anfragen mit Body brauchen `Content-Type: application/json`. Ein
+fremder `Origin`-Header wird abgelehnt.
 
-Raumobjekt (entspricht `Room` in `frontend/src/app/core/models.ts`):
+## Typen
+
+```
+User       { id, name, firstName, lastName, email, department, role: 'nutzer'|'admin' }
+Room       { id, name, capacity, floor, equipment: string[] }
+Invitee    { id, name, department, status: 'open'|'accepted'|'declined' }
+Booking    { id, roomId, userId, userName, title, start, end, online,
+             invitees: Invitee[], onlineInvitees: Invitee[] }
+Invitation { id, fromName, title, roomId, start, end, createdAt, status }
+AdminUser  { id, firstName, lastName, email, department, role, active, lastLogin: string|null }
+AuditEntry { id, at, userName, action, details }
+```
+
+`Booking.id` und `Invitation.id` sind die `meeting_id` und bleiben über alle
+Änderungen gleich.
+
+## Öffentlich
+
+| Endpunkt | Beschreibung |
+| --- | --- |
+| `GET /health` | `{ status, uptime }`, Lebenszeichen ohne Datenbankprüfung |
+| `GET /config` | `{ demoMode }`; nur bei `DEMO_MODE=true` auch `demoPassword` und `demoAccounts` |
+| `POST /auth/login` | `{ email, password, remember? }` → `{ user }` |
+| `POST /auth/logout` | 204, auch ohne Sitzung |
+
+Nach 5 Fehlversuchen ist ein Konto 15 Minuten gesperrt; ab dem dritten nennt die
+Antwort `remainingAttempts`. Unbekannte Adressen verhalten sich genauso. Ohne
+`remember` endet die Sitzung mit dem Browser oder nach 12 Stunden ohne Nutzung,
+mit `remember` nach 30 Tagen.
+
+## Angemeldet
+
+| Endpunkt | Beschreibung |
+| --- | --- |
+| `GET /auth/me` | `{ user }` |
+| `POST /auth/password` | `{ currentPassword, newPassword }` → 204; mindestens 8 Zeichen, beendet die anderen Sitzungen |
+| `GET /rooms`, `GET /rooms/:id` | aktive Räume, Filter siehe unten |
+| `GET /people` | aktive Personen außer der eigenen |
+| `GET /bookings?from&to` | Buchungen, die den Zeitraum schneiden (höchstens 800 Tage), ohne abgesagte |
+| `POST /bookings` | anlegen → 201 `Booking` |
+| `PUT /bookings/:id` | ändern → `Booking` |
+| `DELETE /bookings/:id` | absagen → 204 |
+| `GET /invitations` | eigene Einladungen, Ende höchstens 30 Tage her |
+| `PUT /invitations/:id` | `{ status: 'accepted'\|'declined' }` → `Invitation` |
+
+Body für `POST` und `PUT /bookings`:
 
 ```json
 {
-  "id": 1,
-  "name": "A_01",
-  "capacity": 12,
-  "floor": "EG",
-  "equipment": ["Beamer", "Whiteboard"]
+  "roomId": 1,
+  "start": "2026-12-16T08:00:00.000Z",
+  "end": "2026-12-16T09:00:00.000Z",
+  "title": "Besprechung",
+  "inviteeIds": [4, 5],
+  "online": true,
+  "onlineInviteeIds": [6]
 }
 ```
 
-Die Liste enthält diese Objekte als Array, bei keinem Treffer `[]`.
-Eine fehlende Etage wird als `""` geliefert. Nur aktive Ausstattungen und aktive
-Raumzuordnungen werden berücksichtigt. Ausstattungsnamen werden nicht mehrfach
-ausgegeben; Mengen spielen in diesem DTO keine Rolle.
-Auch bei aktivem Ausstattungsfilter enthält jeder Treffer seine vollständige
-aktive Ausstattung, nicht nur die angefragten Merkmale.
+Regeln für Buchungen:
 
-## Health und Fehler
+- Montag bis Freitag, 07:00 bis 19:00 Uhr deutscher Zeit, innerhalb eines Tages,
+  nicht in der Vergangenheit. Bei einer laufenden Buchung darf der Beginn
+  unverändert bleiben.
+- Buchungen im selben Raum überschneiden sich nie, auch nicht bei gleichzeitigen
+  Anfragen. Direkt aneinandergrenzende Buchungen sind erlaubt.
+- Organisator und `inviteeIds` müssen in den Raum passen; online Zugeschaltete
+  zählen nicht.
+- Ändern und absagen dürfen nur der Organisator und Admins.
+- Ändern sich Raum oder Zeit, werden alle Eingeladenen erneut gefragt.
+- Ein leerer Titel wird zu „Besprechung“. Ohne `online` wird `onlineInviteeIds`
+  nicht beachtet.
 
-`GET /api/health` liefert weiterhin `{ "status": "ok", "uptime": 123.4 }`.
-Das ist eine Lebenszeichenprüfung des Prozesses, keine Datenbankprüfung.
+Filter für `GET /rooms`, kombinierbar:
 
-Fehlerformat:
+- `minCapacity=10`: mindestens zehn Plätze.
+- `equipment=Beamer&equipment=Whiteboard`: alle genannten Merkmale, höchstens 20.
+  Treffer enthalten trotzdem ihre vollständige Ausstattung.
+
+## Verwaltung
+
+| Endpunkt | Beschreibung |
+| --- | --- |
+| `GET /admin/options` | `{ departments, equipment, floors }` für Auswahlfelder |
+| `POST /admin/rooms`, `PUT /admin/rooms/:id` | `{ name, capacity, floor, equipment }` → `Room` |
+| `DELETE /admin/rooms/:id` | 204, nur ohne anstehende Buchungen |
+| `GET /admin/users` | alle Konten |
+| `POST /admin/users` | `{ firstName, lastName, email, department, role }` → 201 `{ user, initialPassword }` |
+| `PUT /admin/users/:id` | gleicher Body → `AdminUser` |
+| `PUT /admin/users/:id/active` | `{ active }` → `AdminUser`; Entsperren setzt auch Fehlversuche zurück |
+| `POST /admin/users/:id/password` | `{ initialPassword }`, beendet alle Sitzungen der Person |
+| `GET /admin/audit` | die neuesten 1000 Protokolleinträge |
+
+Das Startpasswort steht nur in dieser einen Antwort und muss persönlich
+weitergegeben werden; die Anwendung verschickt keine E-Mails. Abteilung und
+Ausstattung müssen in der Datenbank vorhanden sein. Ein neuer Raum mit dem Namen
+eines gelöschten reaktiviert diesen.
+
+Protokollierte Aktionen: `login`, `logout`, `booking_created`, `booking_changed`,
+`booking_cancelled`, `user_created`, `user_changed`, `role_changed`, `user_locked`
+(sperren und entsperren), `room_created`, `room_changed`, `room_deleted`,
+`password_reset` (auch eigene Passwortänderungen).
+
+## Fehler
 
 ```json
-{
-  "error": {
-    "code": "INVALID_INPUT",
-    "message": "minCapacity muss eine positive ganze Zahl bis 65535 sein."
-  }
-}
+{ "error": { "code": "ROOM_CONFLICT", "message": "Der Raum ist …", "conflict": {} } }
 ```
+
+`message` ist deutscher Text zum Anzeigen. Technische Details stehen nur im
+Serverprotokoll.
 
 | HTTP | Code | Bedeutung |
 | --- | --- | --- |
-| 400 | `INVALID_INPUT` | Ungültiger Filter oder ungültige ID |
-| 400 | `INVALID_JSON` | Ungültiger JSON-Body |
-| 404 | `ROOM_NOT_FOUND` | Raum fehlt oder ist inaktiv |
-| 404 | `NOT_FOUND` | API-Endpunkt existiert nicht |
-| 413 | `PAYLOAD_TOO_LARGE` | JSON-Body überschreitet das Limit von 100 KB |
-| 503 | `DATABASE_UNAVAILABLE` | Datenbank nicht konfiguriert oder Abfrage fehlgeschlagen |
-| 500 | `INTERNAL_ERROR` | Unerwarteter Serverfehler |
-
-Technische Fehlerdetails werden nur serverseitig protokolliert.
-
-## Tests und nächste Schritte
-
-`cd backend && npm ci && npm test` führt HTTP-Tests mit Supertest und Node Test
-Runner aus. Datenbankantworten werden dabei ersetzt; getestet werden DTOs,
-Validierung, parametrisierte Abfragen, Fehlerverhalten und der SPA-Fallback.
-Ein Test gegen eine echte MariaDB ist damit noch nicht abgedeckt.
-
-Die Angular-Services verwenden weiterhin ihre Demo-Daten. Als nächste Schritte
-bieten sich Session-Login mit dem vorhandenen Benutzerschema, danach die
-Angular-Anbindung und Buchungs-Endpunkte mit Überschneidungsprüfung an.
+| 400 | `INVALID_INPUT`, `INVALID_JSON` | ungültige Eingabe |
+| 400 | `IN_PAST`, `OUTSIDE_HOURS`, `ROOM_FULL` | Buchungsregel verletzt |
+| 400 | `WRONG_PASSWORD` | aktuelles Passwort falsch |
+| 401 | `UNAUTHENTICATED` | nicht angemeldet |
+| 401 | `INVALID_CREDENTIALS` | Anmeldung falsch, ggf. `remainingAttempts` |
+| 403 | `ACCOUNT_DISABLED` | Konto gesperrt (nur bei richtigem Passwort) |
+| 403 | `FORBIDDEN`, `FORBIDDEN_ORIGIN` | keine Berechtigung, fremde Website |
+| 404 | `NOT_FOUND`, `ROOM_NOT_FOUND`, `BOOKING_NOT_FOUND`, `INVITATION_NOT_FOUND`, `USER_NOT_FOUND` | nicht vorhanden |
+| 409 | `ROOM_CONFLICT` | Raum belegt, mit `conflict: { title, start, end, userName }` |
+| 409 | `BOOKING_PAST` | Termin ist vorbei (ändern, absagen, antworten) |
+| 409 | `NAME_TAKEN`, `EMAIL_TAKEN` | Name oder Adresse vergeben |
+| 409 | `ROOM_HAS_BOOKINGS` | Raum hat anstehende Buchungen, mit `count` |
+| 409 | `SELF_CHANGE` | eigenes Konto sperren oder eigene Admin-Rolle entziehen |
+| 413 | `PAYLOAD_TOO_LARGE` | Body größer als 100 KB |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Body ist kein JSON |
+| 423 | `ACCOUNT_LOCKED` | zu viele Fehlversuche, mit `lockedUntil` |
+| 429 | `TOO_MANY_REQUESTS` | über 200 Fehlversuche in 15 Minuten von einer IP-Adresse |
+| 503 | `DATABASE_UNAVAILABLE`, `DATABASE_BUSY` | Datenbank nicht erreichbar oder überlastet |
+| 500 | `INTERNAL_ERROR` | unerwarteter Fehler |

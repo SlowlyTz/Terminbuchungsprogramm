@@ -90,7 +90,7 @@
   text-align: center;
 
   h1 { font-size: 1.375rem; margin: 1rem 0 0.5rem; }
-  p { margin: 0 0 1rem; color: var(--p-text-muted-color); }
+  p { margin: 0 0 1.5rem; color: var(--p-text-muted-color); }
 }
 
 .boot-error__icon {
@@ -104,8 +104,15 @@
   font-size: 1.75rem;
 }
 
-.boot-error__hint {
-  font-size: 0.8125rem;
-  font-style: italic;
-  margin-bottom: 1.5rem;
+.offline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 72rem;
+  margin: 0 auto 1rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--p-orange-500, #f97316);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--p-orange-500, #f97316) 12%, var(--p-content-background));
+  font-weight: 500;
 }

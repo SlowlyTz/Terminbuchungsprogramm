@@ -1,100 +1,97 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 
-import { Booking, BookingDraft, Invitee, Room } from './models';
+import { BookingInput } from './api.mapping';
+import { ApiService, RoomInput } from './api.service';
+import { WINDOW_DAYS_AHEAD, addDays, startOfDay } from './booking-rules';
+import { Booking, Invitee, Room } from './models';
+import { Session } from './session';
 
-const ROOMS: Room[] = [
-  { id: 1, name: 'Kaiserslautern', capacity: 12, floor: 'EG', equipment: ['Beamer', 'Whiteboard'] },
-  { id: 2, name: 'Mannheim', capacity: 6, floor: '1. OG', equipment: ['Bildschirm'] },
-  { id: 3, name: 'Heidelberg', capacity: 20, floor: 'EG', equipment: ['Beamer', 'Videokonferenz', 'Whiteboard'] },
-  { id: 4, name: 'Speyer', capacity: 4, floor: '2. OG', equipment: ['Bildschirm'] },
-  { id: 5, name: 'Worms', capacity: 8, floor: '1. OG', equipment: ['Whiteboard'] },
-  { id: 6, name: 'Ludwigshafen', capacity: 10, floor: '2. OG', equipment: ['Videokonferenz', 'Bildschirm'] },
-];
+/** How far back bookings are loaded. */
+const WINDOW_DAYS_BACK = 60;
 
-function at(dayOffset: number, hour: number, minute = 0): Date {
-  const d = new Date();
-  d.setHours(hour, minute, 0, 0);
-  d.setDate(d.getDate() + dayOffset);
-  return d;
-}
-
-// Offsets are relative to the Monday of the current week so the demo always shows data.
-function mondayOffset(): number {
-  const day = new Date().getDay(); // 0 = Sunday
-  return day === 0 ? -6 : 1 - day;
-}
-
-function seedBookings(): Booking[] {
-  const m = mondayOffset();
-  let id = 1;
-  const b = (roomId: number, userId: number, userName: string, title: string, day: number, sh: number, sm: number, eh: number, em: number, invitees: Invitee[] = [], online = false, onlineInvitees: Invitee[] = []): Booking => ({
-    id: id++, roomId, userId, userName, title, start: at(m + day, sh, sm), end: at(m + day, eh, em), invitees, online, onlineInvitees,
-  });
-  return [
-    b(1, 2, 'Harald Weizmann', 'Monatsabschluss Buchhaltung', 1, 10, 0, 12, 0),
-    b(1, 1, 'Felix Brandt', 'Daily IT', 0, 9, 0, 9, 30),
-    b(1, 1, 'Felix Brandt', 'Daily IT', 1, 9, 0, 9, 30),
-    b(1, 1, 'Felix Brandt', 'Daily IT', 2, 9, 0, 9, 30, [
-      { id: 8, name: 'Jonas Pfeiffer', department: 'IT', status: 'accepted' },
-      { id: 6, name: 'Murat Demir', department: 'Einkauf', status: 'declined' },
-    ]),
-    b(1, 1, 'Felix Brandt', 'Daily IT', 3, 9, 0, 9, 30),
-    b(1, 1, 'Felix Brandt', 'Daily IT', 4, 9, 0, 9, 30),
-    b(1, 3, 'Sabine Kern', 'Kundengespräch Müller GmbH', 2, 13, 0, 15, 30),
-    b(1, 4, 'Tom Reuter', 'Schulung Zeiterfassung', 3, 10, 0, 12, 0),
-    b(1, 3, 'Sabine Kern', 'Vertriebsrunde', 4, 14, 0, 16, 0),
-    b(3, 5, 'Geschäftsleitung', 'Quartalsmeeting', 1, 14, 0, 17, 0, [
-      { id: 1, name: 'Felix Brandt', department: 'IT', status: 'accepted' },
-      { id: 3, name: 'Sabine Kern', department: 'Vertrieb', status: 'accepted' },
-      { id: 7, name: 'Lena Hofmann', department: 'Marketing', status: 'open' },
-    ]),
-    b(3, 4, 'Tom Reuter', 'Onboarding neue Mitarbeitende', 0, 10, 0, 12, 0),
-    b(2, 1, 'Felix Brandt', 'Code-Review Buchungsmodul', 2, 11, 0, 12, 0, [
-      { id: 8, name: 'Jonas Pfeiffer', department: 'IT', status: 'accepted' },
-    ], true, [
-      { id: 4, name: 'Tom Reuter', department: 'Personal', status: 'open' },
-    ]),
-    b(2, 3, 'Sabine Kern', 'Telefonkonferenz', 0, 15, 0, 16, 0),
-    b(5, 2, 'Harald Weizmann', 'Abstimmung Jahresabschluss', 3, 8, 30, 10, 0),
-    b(6, 4, 'Tom Reuter', 'Video-Call Standort Berlin', 1, 11, 0, 12, 30, [], true, [
-      { id: 3, name: 'Sabine Kern', department: 'Vertrieb', status: 'accepted' },
-      { id: 10, name: 'Daniel Voss', department: 'Vertrieb', status: 'open' },
-    ]),
-    b(1, 2, 'Harald Weizmann', 'Monatsabschluss Buchhaltung', 8, 9, 0, 11, 0),
-    b(3, 5, 'Geschäftsleitung', 'Strategie-Workshop', 7, 9, 0, 16, 0),
-  ];
-}
-
-// Mock only: the real implementation will call the REST API.
+/** Rooms, people and bookings as signals; changes go to the server first. */
 @Injectable({ providedIn: 'root' })
 export class DataService {
-  private readonly _bookings = signal<Booking[]>(seedBookings());
-  private readonly _rooms = signal<Room[]>(ROOMS);
-  private nextId = 100;
-  private nextRoomId = 100;
+  private readonly api = inject(ApiService);
+  private readonly session = inject(Session);
+
+  private readonly _bookings = signal<Booking[]>([]);
+  private readonly _rooms = signal<Room[]>([]);
+  private readonly _people = signal<Invitee[]>([]);
+
+  /** Counts own changes: a refresh that started before one would bring back the old state. */
+  private changes = 0;
+  private latestRefresh = 0;
 
   readonly rooms = this._rooms.asReadonly();
   readonly bookings = this._bookings.asReadonly();
+  /** Everyone who can be invited, without the signed-in person. */
+  readonly people = this._people.asReadonly();
 
   readonly roomById = computed(() => new Map(this.rooms().map((r) => [r.id, r])));
+  readonly bookingById = computed(() => new Map(this.bookings().map((b) => [b.id, b])));
 
-  bookingsForRoom(roomId: number): Booking[] {
-    return this._bookings().filter((b) => b.roomId === roomId);
+  constructor() {
+    this.session.onReset(() => {
+      this._bookings.set([]);
+      this._rooms.set([]);
+      this._people.set([]);
+    });
   }
 
-  bookingsForUser(userId: number): Booking[] {
-    return this._bookings()
-      .filter((b) => b.userId === userId)
-      .sort((a, b) => a.start.getTime() - b.start.getTime());
+  // --- Loading -----------------------------------------------------------------
+
+  async load(): Promise<void> {
+    await Promise.all([this.refreshRooms(), this.refreshPeople(), this.refreshBookings()]);
   }
 
-  upcomingForUser(userId: number, limit = 3): Booking[] {
-    const now = Date.now();
-    return this.bookingsForUser(userId).filter((b) => b.end.getTime() >= now).slice(0, limit);
+  async refreshBookings(): Promise<void> {
+    const changes = this.changes;
+    const refresh = ++this.latestRefresh;
+    const today = startOfDay(new Date());
+    const request = this.api.bookings(addDays(today, -WINDOW_DAYS_BACK), addDays(today, WINDOW_DAYS_AHEAD + 1));
+    await this.session.apply(request, (list) => {
+      if (changes !== this.changes || refresh !== this.latestRefresh) return;
+      this._bookings.update((old) => reconcile(old, list));
+    });
   }
 
+  async refreshRooms(): Promise<void> {
+    const changes = this.changes;
+    await this.session.apply(this.api.rooms(), (list) => {
+      if (changes === this.changes) this._rooms.update((old) => reconcile(old, list));
+    });
+  }
+
+  async refreshPeople(): Promise<void> {
+    await this.session.apply(this.api.people(), (list) => {
+      const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      this._people.update((old) => reconcile(old, sorted));
+    });
+  }
+
+  // --- Bookings ----------------------------------------------------------------
+
+  /** Upcoming ones first, the next one on top; then past ones, the latest on top. */
+  bookingsForUser(userId: number, now: Date): Booking[] {
+    const own = this._bookings().filter((b) => b.userId === userId);
+    return [
+      ...own.filter((b) => b.end > now).sort(byStart),
+      ...own.filter((b) => b.end <= now).sort((a, b) => byStart(b, a)),
+    ];
+  }
+
+  upcomingForUser(userId: number, now: Date): Booking[] {
+    return this.bookingsForUser(userId, now).filter((b) => b.end > now);
+  }
+
+  /** The latest booking whose room still exists, as a template for a new one. */
   lastBookingOfUser(userId: number): Booking | undefined {
-    return this.bookingsForUser(userId).at(-1);
+    const rooms = this.roomById();
+    return this._bookings()
+      .filter((b) => b.userId === userId && rooms.has(b.roomId))
+      .sort(byStart)
+      .at(-1);
   }
 
   /**
@@ -105,75 +102,78 @@ export class DataService {
     return this._bookings().find((b) => b.id !== ignoreId && b.roomId === roomId && b.start < end && b.end > start);
   }
 
-  create(draft: BookingDraft, userId: number, userName: string): Booking {
-    const start = combine(draft.date, draft.startTime);
-    const end = combine(draft.date, draft.endTime);
-    const booking: Booking = {
-      id: this.nextId++,
-      roomId: draft.roomId,
-      userId,
-      userName,
-      title: draft.title.trim() || 'Besprechung',
-      start,
-      end,
-      invitees: [...draft.invitees],
-      online: draft.online,
-      onlineInvitees: draft.online ? [...draft.onlineInvitees] : [],
-    };
-    this._bookings.update((list) => [...list, booking]);
-    return booking;
-  }
-
-  update(id: number, changes: Pick<Booking, 'start' | 'end' | 'title' | 'invitees' | 'online' | 'onlineInvitees'>): Booking | undefined {
-    let updated: Booking | undefined;
-    this._bookings.update((list) =>
-      list.map((b) => {
-        if (b.id !== id) return b;
-        updated = { ...b, ...changes, title: changes.title.trim() || 'Besprechung' };
-        return updated;
-      }),
+  create(input: BookingInput): Promise<Booking> {
+    return this.change(this.api.createBooking(input), (created) =>
+      this._bookings.update((list) => [...list.filter((b) => b.id !== created.id), created]),
     );
-    return updated;
   }
 
-  cancel(id: number): void {
-    this._bookings.update((list) => list.filter((b) => b.id !== id));
-  }
-
-  // --- Rooms ---------------------------------------------------------------
-
-  /** Bookings in this room that have not ended yet; blocks deletion. */
-  futureBookings(roomId: number): Booking[] {
-    const now = Date.now();
-    return this._bookings().filter((b) => b.roomId === roomId && b.end.getTime() >= now);
-  }
-
-  createRoom(room: Omit<Room, 'id'>): Room {
-    const created: Room = { ...room, id: this.nextRoomId++ };
-    this._rooms.update((list) => [...list, created]);
-    return created;
-  }
-
-  updateRoom(id: number, changes: Omit<Room, 'id'>): Room | undefined {
-    let updated: Room | undefined;
-    this._rooms.update((list) =>
-      list.map((r) => {
-        if (r.id !== id) return r;
-        updated = { ...r, ...changes };
-        return updated;
-      }),
+  update(id: number, input: BookingInput): Promise<Booking> {
+    return this.change(this.api.updateBooking(id, input), (updated) =>
+      this._bookings.update((list) => list.map((b) => (b.id === id ? updated : b))),
     );
-    return updated;
   }
 
-  deleteRoom(id: number): void {
-    this._rooms.update((list) => list.filter((r) => r.id !== id));
+  cancel(id: number): Promise<void> {
+    return this.change(this.api.cancelBooking(id), () =>
+      this._bookings.update((list) => list.filter((b) => b.id !== id)),
+    );
+  }
+
+  // --- Rooms -------------------------------------------------------------------
+
+  roomName(id: number): string {
+    return this.roomById().get(id)?.name ?? 'nicht mehr vorhanden';
+  }
+
+  /** Bookings in this room that have not ended yet; they block deletion. */
+  futureBookings(roomId: number, now: Date): Booking[] {
+    return this._bookings().filter((b) => b.roomId === roomId && b.end > now);
+  }
+
+  createRoom(room: RoomInput): Promise<Room> {
+    return this.change(this.api.createRoom(room), (created) =>
+      this._rooms.update((list) => [...list, created].sort(byName)),
+    );
+  }
+
+  updateRoom(id: number, room: RoomInput): Promise<Room> {
+    return this.change(this.api.updateRoom(id, room), (updated) =>
+      this._rooms.update((list) => list.map((r) => (r.id === id ? updated : r)).sort(byName)),
+    );
+  }
+
+  deleteRoom(id: number): Promise<void> {
+    return this.change(this.api.deleteRoom(id), () => this._rooms.update((list) => list.filter((r) => r.id !== id)));
+  }
+
+  /** Applies the server's answer at once; the refresh also runs after a failure, to show what got in the way. */
+  private async change<T>(request: Promise<T>, apply: (value: T) => void): Promise<T> {
+    try {
+      return await this.session.apply(request, (value) => {
+        this.changes++;
+        apply(value);
+      });
+    } finally {
+      if (this.session.user()) this.refreshBookings().catch(() => undefined);
+    }
   }
 }
 
-export function combine(date: Date, time: string): Date {
-  const [h, m] = time.split(':').map(Number);
-  const d = new Date(date);
-  d.setHours(h, m, 0, 0);
-  return d;
+function byStart(a: Booking, b: Booking): number {
+  return a.start.getTime() - b.start.getTime();
+}
+
+function byName(a: Room, b: Room): number {
+  return a.name.localeCompare(b.name, 'de');
+}
+
+/** Keeps unchanged objects (and the list itself), so a refresh without news renders nothing. */
+export function reconcile<T extends { id: number }>(old: T[], next: T[]): T[] {
+  const known = new Map(old.map((o) => [o.id, o]));
+  const merged = next.map((n) => {
+    const o = known.get(n.id);
+    return o && JSON.stringify(o) === JSON.stringify(n) ? o : n;
+  });
+  return merged.length === old.length && merged.every((m, i) => m === old[i]) ? old : merged;
 }

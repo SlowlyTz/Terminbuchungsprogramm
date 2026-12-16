@@ -1,9 +1,5 @@
 <div class="cal" role="group" aria-label="Belegungskalender">
-  <div class="cal__legend" aria-hidden="true">
-    <span class="cal__legend-item"><span class="swatch swatch--free"></span> frei</span>
-    <span class="cal__legend-item"><span class="swatch swatch--booked"></span> belegt</span>
-    <span class="cal__legend-item"><span class="swatch swatch--own"></span> eigene Buchung</span>
-  </div>
+  <app-calendar-legend />
 
   <div class="cal__grid" [class.is-dragging]="dragging()" [style.--cal-days]="model().length" [style.--cal-hours]="hours().length">
     <div class="cal__corner"></div>

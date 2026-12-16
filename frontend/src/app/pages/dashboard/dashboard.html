@@ -43,9 +43,9 @@
       <ul class="upcoming__list">
         @for (b of upcoming(); track b.id) {
           <li>
-            <!-- Own bookings open their details, accepted invitations lead to the notifications. -->
+            <!-- Without the booking itself the invitation is the next best place. -->
             @if (b.booking; as booked) {
-              <button type="button" class="upcoming__row" (click)="detail.set(booked)">
+              <button type="button" class="upcoming__row" (click)="dialogs.show(booked)">
                 <ng-container *ngTemplateOutlet="row; context: { $implicit: b }" />
               </button>
             } @else {
@@ -76,5 +76,5 @@
     <i class="pi pi-angle-right upcoming__chevron" aria-hidden="true"></i>
   </ng-template>
 
-  <app-booking-detail [booking]="detail()" [showActions]="false" (close)="detail.set(null)" />
+  <app-booking-dialogs #dialogs />
 </div>

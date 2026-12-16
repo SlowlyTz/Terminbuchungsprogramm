@@ -6,7 +6,11 @@
   <p-button label="Neuer Raum" icon="pi pi-plus" (onClick)="newRoom()" />
 </div>
 
-<p-table [value]="data.rooms()" [rowHover]="true" responsiveLayout="stack" breakpoint="900px">
+@if (loading.error(); as text) {
+  <app-load-error [text]="text" (retry)="load()" />
+}
+
+<p-table dataKey="id" [value]="data.rooms()" [rowHover]="true" responsiveLayout="stack" breakpoint="900px">
   <ng-template #header>
     <tr>
       <th scope="col">Name</th>
@@ -31,10 +35,12 @@
           }
         </span>
       </td>
-      <td>{{ bookingCount(r.id) }}</td>
-      <td class="actions">
-        <p-button label="Bearbeiten" icon="pi pi-pencil" severity="secondary" [outlined]="true" size="small" (onClick)="editRoom(r)" />
-        <p-button label="Löschen" icon="pi pi-trash" severity="danger" [outlined]="true" size="small" (onClick)="toDelete.set(r)" />
+      <td><span><span class="stack-label">Künftige Buchungen: </span>{{ bookingCount(r.id) }}</span></td>
+      <td>
+        <div class="actions">
+          <p-button label="Bearbeiten" icon="pi pi-pencil" severity="secondary" [outlined]="true" size="small" (onClick)="editRoom(r)" />
+          <p-button label="Löschen" icon="pi pi-trash" severity="danger" [outlined]="true" size="small" (onClick)="askDelete(r)" />
+        </div>
       </td>
     </tr>
   </ng-template>
@@ -70,13 +76,15 @@
       id="raum-name"
       [ngModel]="draft().name"
       (ngModelChange)="patch({ name: $event })"
-      placeholder="z. B. Trier"
+      placeholder="z. B. A_04"
+      maxlength="100"
+      autocomplete="off"
       [attr.aria-invalid]="submitted() && (draft().name.trim() === '' || nameTaken()) ? 'true' : null"
     >
     @if (submitted() && draft().name.trim() === '') {
       <small class="field__error"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Bitte geben Sie einen Namen ein.</small>
-    } @else if (nameTaken()) {
-      <small class="field__error"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Diesen Raumnamen gibt es bereits.</small>
+    } @else if (nameTaken(); as text) {
+      <small class="field__error"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ text }}</small>
     }
   </div>
 
@@ -85,7 +93,7 @@
       <label for="raum-etage">Etage</label>
       <p-select
         inputId="raum-etage"
-        [options]="floors"
+        [options]="floors()"
         [ngModel]="draft().floor"
         (ngModelChange)="patch({ floor: $event })"
         placeholder="Etage wählen"
@@ -119,7 +127,7 @@
     <label for="raum-ausstattung">Ausstattung</label>
     <p-multiselect
       inputId="raum-ausstattung"
-      [options]="equipmentOptions"
+      [options]="equipmentOptions()"
       [ngModel]="draft().equipment"
       (ngModelChange)="patch({ equipment: $event })"
       placeholder="Nichts ausgewählt"
@@ -129,9 +137,13 @@
     />
   </div>
 
+  @if (saving.error(); as text) {
+    <p-message severity="error" role="alert">{{ text }}</p-message>
+  }
+
   <ng-template #footer>
-    <p-button label="Abbrechen" severity="secondary" [outlined]="true" (onClick)="editingId.set(null)" />
-    <p-button [label]="isNew() ? 'Raum anlegen' : 'Speichern'" icon="pi pi-check" (onClick)="save()" />
+    <p-button label="Abbrechen" severity="secondary" [outlined]="true" [disabled]="saving.busy()" (onClick)="editingId.set(null)" />
+    <p-button [label]="isNew() ? 'Raum anlegen' : 'Speichern'" icon="pi pi-check" [loading]="saving.busy()" (onClick)="save()" />
   </ng-template>
 </p-dialog>
 
@@ -147,16 +159,19 @@
 >
   @if (toDelete(); as r) {
     <p><strong>Raum {{ r.name }}</strong> · {{ r.floor }} · bis {{ r.capacity }} Personen</p>
-    @if (blockingBookings().length > 0) {
+    @if (blockingBookings(); as count) {
       <p-message severity="error">
-        Noch {{ blockingBookings().length }} künftige {{ blockingBookings().length === 1 ? 'Buchung' : 'Buchungen' }}. Erst stornieren, dann löschen.
+        Noch {{ count }} künftige {{ count === 1 ? 'Buchung' : 'Buchungen' }}. Erst stornieren, dann löschen.
       </p-message>
     } @else {
       <p>Der Raum kann danach nicht mehr gebucht werden.</p>
     }
+    @if (deleting.error(); as text) {
+      <p-message severity="error" role="alert">{{ text }}</p-message>
+    }
   }
   <ng-template #footer>
-    <p-button label="Abbrechen" severity="secondary" [outlined]="true" (onClick)="toDelete.set(null)" />
-    <p-button label="Ja, löschen" severity="danger" [disabled]="blockingBookings().length > 0" (onClick)="confirmDelete()" />
+    <p-button label="Abbrechen" severity="secondary" [outlined]="true" [disabled]="deleting.busy()" (onClick)="toDelete.set(null)" />
+    <p-button label="Ja, löschen" severity="danger" [disabled]="blockingBookings() > 0" [loading]="deleting.busy()" (onClick)="confirmDelete()" />
   </ng-template>
 </p-dialog>

@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { SkeletonModule } from '@openng/optimus-ui/skeleton';
 
-/** Placeholder for the shell while the prototype pretends to load its data. */
+/** Placeholder for the shell while the first data is loading. */
 @Component({
   selector: 'app-app-skeleton',
   imports: [SkeletonModule],

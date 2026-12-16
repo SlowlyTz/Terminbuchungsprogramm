@@ -1,59 +1,36 @@
 # Frontend
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.2.24.
+Angular 21 + Optimus UI. Spricht ausschließlich mit der REST-API unter `/api` (gleiche Origin, Session-Cookie).
 
-## Development server
-
-To start a local development server, run:
+## Entwickeln
 
 ```bash
-ng serve
+npm ci
+npm start             # http://localhost:4200
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
-
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+`ng serve` leitet `/api` an das Backend auf `http://localhost:3000` weiter (`proxy.conf.json`), es muss also laufen.
+Für ein anderes Ziel eine eigene Datei angeben: `npm start -- --proxy-config <datei>`.
 
 ```bash
-ng generate component component-name
+npm test              # Vitest
+npm run build         # Build nach dist/frontend/browser, wird vom Backend ausgeliefert
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+## Aufbau
 
-```bash
-ng generate --help
+```
+src/app/core/      Datenschicht: API, Session, Guards, Regeln für Buchungen
+src/app/layout/    Rahmen mit Seitenleiste
+src/app/pages/     Seiten
+src/app/shared/    Dialoge und Bausteine für mehrere Seiten
 ```
 
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+- `api.service.ts` enthält alle Endpunkte und liefert Modelle mit `Date`. Fehler kommen immer als `ApiError` mit
+  einer deutschen, anzeigbaren `message`.
+- `data.service.ts`, `notification.service.ts` und `admin-data.service.ts` halten die Daten als Signals. Änderungen gehen
+  zuerst an den Server. `sync.service.ts` lädt alle 30 Sekunden und beim Zurückkehren ins Fenster nach.
+- `session.ts` kennt die angemeldete Person. Endet die Sitzung, leeren sich alle Dienste über `onReset`.
+- `booking-rules.ts` prüft Datum und Uhrzeit vor dem Absenden; verbindlich prüft der Server.
+- `Action` (`action.ts`) steht hinter jedem Knopf, der den Server anspricht: Ladezustand, Fehlertext, kein doppeltes
+  Absenden.

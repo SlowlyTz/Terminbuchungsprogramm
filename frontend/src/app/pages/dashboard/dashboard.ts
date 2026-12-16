@@ -1,15 +1,16 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { CardModule } from '@openng/optimus-ui/card';
 import { TagModule } from '@openng/optimus-ui/tag';
 
 import { AuthService } from '../../core/auth.service';
+import { Clock } from '../../core/clock.service';
 import { DataService } from '../../core/data.service';
 import { Booking } from '../../core/models';
 import { NotificationService } from '../../core/notification.service';
-import { BookingDetail } from '../../shared/booking-detail/booking-detail';
+import { BookingDialogs } from '../../shared/booking-dialogs/booking-dialogs';
 
 interface UpcomingEntry {
   id: string;
@@ -18,6 +19,7 @@ interface UpcomingEntry {
   start: Date;
   end: Date;
   host: string | null;
+  /** Null only for a moment, until a new invitation's booking has been loaded, too. */
   booking: Booking | null;
 }
 
@@ -26,7 +28,7 @@ const SOON_MINUTES = 60;
 
 @Component({
   selector: 'app-dashboard',
-  imports: [DatePipe, NgTemplateOutlet, RouterLink, ButtonModule, CardModule, TagModule, BookingDetail],
+  imports: [DatePipe, NgTemplateOutlet, RouterLink, ButtonModule, CardModule, TagModule, BookingDialogs],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
@@ -36,34 +38,27 @@ export class Dashboard {
   private readonly router = inject(Router);
   private readonly notifications = inject(NotificationService);
 
-  readonly detail = signal<Booking | null>(null);
-  /** Refreshed every minute so the badges stay current while the page is open. */
-  readonly now = signal(Date.now());
+  private readonly now = inject(Clock).now;
 
-  readonly firstName = computed(() => this.auth.user().name.split(' ')[0]);
+  readonly firstName = computed(() => this.auth.user().firstName);
   readonly unread = this.notifications.unreadCount;
-  /** Own bookings plus accepted invitations, next three by start time. */
+  /** Own bookings plus accepted invitations, the next four by start time. */
   readonly upcoming = computed<UpcomingEntry[]>(() => {
     const now = this.now();
     const own = this.data
-      .upcomingForUser(this.auth.user().id, 10)
-      .map((b) => ({ id: 'b' + b.id, title: b.title, roomId: b.roomId, start: b.start, end: b.end, host: null as string | null, booking: b as Booking | null }));
+      .upcomingForUser(this.auth.user().id, now)
+      .map((b) => ({ id: 'b' + b.id, title: b.title, roomId: b.roomId, start: b.start, end: b.end, host: null, booking: b }));
     const invited = this.notifications
       .accepted()
-      .filter((i) => i.end.getTime() >= now)
-      .map((i) => ({ id: 'i' + i.id, title: i.title, roomId: i.roomId, start: i.start, end: i.end, host: i.fromName, booking: null as Booking | null }));
+      .filter((i) => i.end > now)
+      .map((i) => ({ id: 'i' + i.id, title: i.title, roomId: i.roomId, start: i.start, end: i.end, host: i.fromName, booking: this.data.bookingById().get(i.id) ?? null }));
     return [...own, ...invited].sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, 4);
   });
   readonly lastBooking = computed(() => this.data.lastBookingOfUser(this.auth.user().id));
-  readonly roomName = (id: number) => this.data.roomById().get(id)?.name ?? '';
-
-  constructor() {
-    const timer = setInterval(() => this.now.set(Date.now()), 60_000);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
-  }
+  readonly roomName = (id: number) => this.data.roomName(id);
 
   status(entry: UpcomingEntry): { label: string; severity: 'success' | 'info' } | null {
-    const now = this.now();
+    const now = this.now().getTime();
     const start = entry.start.getTime();
     if (start <= now && now < entry.end.getTime()) return { label: 'läuft gerade', severity: 'success' };
     const minutes = Math.ceil((start - now) / 60_000);

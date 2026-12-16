@@ -1,0 +1,178 @@
+@let d = draft();
+@let p = prefix();
+
+<div class="field">
+  <label [for]="p + '-titel'">Titel der Besprechung <span class="optional">optional</span></label>
+  <input pInputText [id]="p + '-titel'" class="w-full" maxlength="200" autocomplete="off" [ngModel]="d.title" (ngModelChange)="patch({ title: $event })" placeholder="z. B. Monatsabschluss" autofocus>
+</div>
+
+<div class="form__row">
+  <div class="field">
+    <label [for]="p + '-raum'">Raum</label>
+    <p-select
+      [inputId]="p + '-raum'"
+      [options]="rooms()"
+      optionLabel="name"
+      optionValue="id"
+      [ngModel]="d.roomId"
+      (ngModelChange)="patch({ roomId: $event })"
+      placeholder="Raum auswählen"
+      appendTo="body"
+      styleClass="w-full"
+    >
+      <ng-template #item let-r>
+        <div class="option">
+          <span>{{ r.name }}</span>
+          <span class="option__meta">{{ r.floor }} · bis {{ r.capacity }} Personen</span>
+        </div>
+        @if (state().busyRooms().has(r.id)) {
+          <p-tag value="belegt" severity="secondary" class="option__tag" />
+        }
+      </ng-template>
+    </p-select>
+  </div>
+
+  <div class="field">
+    <label [for]="p + '-datum'">Datum</label>
+    <p-datepicker
+      [inputId]="p + '-datum'"
+      [ngModel]="d.date"
+      (ngModelChange)="patch({ date: $event })"
+      dateFormat="dd.mm.yy"
+      [minDate]="minDate"
+      [maxDate]="maxDate"
+      [disabledDays]="weekend"
+      [showIcon]="true"
+      [showOnFocus]="false"
+      iconAriaLabel="Kalender öffnen"
+      placeholder="TT.MM.JJJJ"
+      appendTo="body"
+      styleClass="w-full"
+      inputStyleClass="w-full"
+    />
+  </div>
+</div>
+
+<div class="form__row">
+  <div class="field">
+    <label [for]="p + '-von'">Von</label>
+    <p-datepicker
+      [inputId]="p + '-von'"
+      [ngModel]="startPick()"
+      (ngModelChange)="setStart($event)"
+      [timeOnly]="true"
+      hourFormat="24"
+      [stepMinute]="15"
+      appendTo="body"
+      styleClass="w-full"
+      inputStyleClass="time-input"
+    />
+  </div>
+  <div class="field">
+    <label [for]="p + '-bis'">Bis</label>
+    <p-datepicker
+      [inputId]="p + '-bis'"
+      [ngModel]="endPick()"
+      (ngModelChange)="setEnd($event)"
+      [timeOnly]="true"
+      hourFormat="24"
+      [stepMinute]="15"
+      appendTo="body"
+      styleClass="w-full"
+      inputStyleClass="time-input"
+    />
+  </div>
+</div>
+
+<div aria-live="assertive">
+  @if (state().problem(); as text) {
+    <p-message severity="warn">{{ text }}</p-message>
+  } @else if (conflict(); as c) {
+    <p-message severity="error">
+      Bereits belegt: „{{ c.title }}“, {{ c.start | date: 'HH:mm' }}–{{ c.end | date: 'HH:mm' }} Uhr ({{ c.userName }}).
+    </p-message>
+  }
+  @if (error(); as text) {
+    <p-message severity="error">{{ text }}</p-message>
+  }
+</div>
+
+<div class="field">
+  <label [for]="p + '-teilnehmer'">Teilnehmer vor Ort</label>
+  <p-autocomplete
+    [inputId]="p + '-teilnehmer'"
+    [ngModel]="d.invitees"
+    (ngModelChange)="setInvitees($event)"
+    [suggestions]="suggestions()"
+    (completeMethod)="searchInvitees($event)"
+    optionLabel="name"
+    [multiple]="true"
+    [dropdown]="true"
+    [forceSelection]="true"
+    [minLength]="1"
+    emptyMessage="Keine Person gefunden"
+    placeholder="Name eingeben …"
+    appendTo="body"
+    styleClass="w-full"
+  >
+    <ng-template #item let-i>
+      <div class="option">
+        <span>{{ i.name }}</span>
+        <span class="option__meta">{{ i.department }}</span>
+      </div>
+    </ng-template>
+  </p-autocomplete>
+  <small class="seats" [class.seats--full]="roomFull()" aria-live="polite">
+    <i class="pi pi-users" aria-hidden="true"></i>
+    {{ seatsTaken() }} von {{ seatCapacity() }} Plätzen belegt, {{ ownBooking() ? 'Sie' : 'Organisator' }} eingerechnet
+    @if (d.online) {
+      <span class="seats__online">· {{ d.onlineInvitees.length }} online</span>
+    }
+  </small>
+  <small class="hint">Eingeladene sehen den Termin in der Raumbuchung unter „Benachrichtigungen“.</small>
+</div>
+
+<app-collapsible title="Weitere Angaben" hint="optional" class="form__more" [(open)]="moreOpen">
+  <div class="online">
+    <div class="online__text">
+      <label [for]="p + '-online'">Auch per Videokonferenz verfügbar</label>
+      <small>
+        @if (onlineLocked()) {
+          Zum Ausschalten erst die Online-Teilnehmenden entfernen.
+        } @else {
+          Online-Teilnehmende belegen keinen Platz im Raum.
+        }
+      </small>
+    </div>
+    <p-toggleswitch [inputId]="p + '-online'" [ngModel]="d.online" (ngModelChange)="setOnline($event)" [disabled]="onlineLocked()" />
+  </div>
+
+  @if (d.online) {
+    <div class="field online__people">
+      <label [for]="p + '-online-teilnehmer'">Online zugeschaltet</label>
+      <p-autocomplete
+        [inputId]="p + '-online-teilnehmer'"
+        [ngModel]="d.onlineInvitees"
+        (ngModelChange)="patch({ onlineInvitees: $event })"
+        [suggestions]="suggestions()"
+        (completeMethod)="searchInvitees($event)"
+        optionLabel="name"
+        [multiple]="true"
+        [dropdown]="true"
+        [forceSelection]="true"
+        [minLength]="1"
+        emptyMessage="Keine Person gefunden"
+        placeholder="Name eingeben …"
+        appendTo="body"
+        styleClass="w-full"
+      >
+        <ng-template #item let-i>
+          <div class="option">
+            <span>{{ i.name }}</span>
+            <span class="option__meta">{{ i.department }}</span>
+          </div>
+        </ng-template>
+      </p-autocomplete>
+    </div>
+  }
+</app-collapsible>

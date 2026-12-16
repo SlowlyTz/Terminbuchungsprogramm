@@ -3,8 +3,12 @@
     <h2>Audit-Log</h2>
     <p class="muted">{{ entries().length }} von {{ total() }} Einträgen</p>
   </div>
-  <p-button label="Exportieren (CSV)" icon="pi pi-download" severity="secondary" [outlined]="true" [disabled]="true" />
+  <p-button label="Aktualisieren" icon="pi pi-refresh" severity="secondary" [outlined]="true" [loading]="loading.busy()" (onClick)="load()" />
 </div>
+
+@if (loading.error(); as text) {
+  <app-load-error [text]="text" (retry)="load()" />
+}
 
 <div class="quick" role="group" aria-label="Schnellfilter">
   <p-button label="Alle" size="small" [outlined]="actions().length !== 0" [severity]="actions().length === 0 ? 'primary' : 'secondary'" (onClick)="actions.set([])" />
@@ -23,7 +27,7 @@
     <label for="benutzer">Benutzer oder Text</label>
     <p-iconfield>
       <p-inputicon class="pi pi-search" />
-      <input pInputText id="benutzer" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="z. B. Weizmann oder Kaiserslautern">
+      <input pInputText id="benutzer" [ngModel]="query()" (ngModelChange)="query.set($event)" placeholder="z. B. Weizmann oder A_01">
     </p-iconfield>
   </div>
   <div class="field">
@@ -53,6 +57,6 @@
     </tr>
   </ng-template>
   <ng-template #emptymessage>
-    <tr><td colspan="4">Keine Einträge für diese Filter.</td></tr>
+    <tr><td colspan="4">{{ loading.busy() ? 'Einträge werden geladen …' : filtered() ? 'Keine Einträge für diese Filter.' : 'Keine Einträge vorhanden.' }}</td></tr>
   </ng-template>
 </p-table>

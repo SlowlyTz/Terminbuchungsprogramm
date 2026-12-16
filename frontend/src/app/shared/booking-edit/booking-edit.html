@@ -1,145 +1,46 @@
 <p-dialog
-  [header]="'Buchung in Raum ' + roomName() + ' bearbeiten'"
-  [visible]="open()"
-  (visibleChange)="onVisibleChange($event)"
+  [header]="header()"
+  [visible]="booking() !== null"
+  (visibleChange)="!$event && close.emit()"
   [modal]="true"
-  [dismissableMask]="true"
   [draggable]="false"
   position="top"
   [style]="{ width: '36rem' }"
   [breakpoints]="{ '640px': '95vw' }"
   styleClass="booking-dialog"
 >
+  <div role="status">
+    @if (gone()) {
+      <p-message severity="error">Diese Buchung wurde inzwischen storniert und kann nicht mehr geändert werden.</p-message>
+    } @else if (changedTo(); as text) {
+      <p-message severity="warn">Inzwischen geändert: {{ text }}. Beim Speichern gelten Ihre Angaben.</p-message>
+    }
+  </div>
+
   @if (booking(); as b) {
     @if (draft(); as d) {
-      <p class="edit__date"><i class="pi pi-calendar" aria-hidden="true"></i> {{ b.start | date: 'EEEE, d. MMMM y' }}</p>
-
-      <div class="field">
-        <label for="edit-titel">Titel der Besprechung <span class="optional">optional</span></label>
-        <input pInputText id="edit-titel" class="w-full" [ngModel]="d.title" (ngModelChange)="patch({ title: $event })" placeholder="z. B. Monatsabschluss">
-      </div>
-
-      <div class="edit__row">
-        <div class="field">
-          <label for="edit-von">Von</label>
-          <p-datepicker
-            inputId="edit-von"
-            [ngModel]="startPick()"
-            (ngModelChange)="setStart($event)"
-            [timeOnly]="true"
-            hourFormat="24"
-            [stepMinute]="15"
-            appendTo="body"
-            styleClass="w-full"
-            inputStyleClass="time-input"
-          />
-        </div>
-        <div class="field">
-          <label for="edit-bis">Bis</label>
-          <p-datepicker
-            inputId="edit-bis"
-            [ngModel]="endPick()"
-            (ngModelChange)="setEnd($event)"
-            [timeOnly]="true"
-            hourFormat="24"
-            [stepMinute]="15"
-            appendTo="body"
-            styleClass="w-full"
-            inputStyleClass="time-input"
-          />
-        </div>
-      </div>
-
-      @if (invalid()) {
-        <p-message severity="warn">Die Endzeit muss nach der Startzeit liegen.</p-message>
-      }
-      @if (conflict(); as c) {
-        <p-message severity="error">
-          Bereits belegt: „{{ c.title }}“, {{ c.start | date: 'HH:mm' }}–{{ c.end | date: 'HH:mm' }} Uhr ({{ c.userName }}).
-        </p-message>
-      }
-
-      <div class="field">
-        <label for="edit-teilnehmer">Teilnehmer vor Ort</label>
-        <p-autocomplete
-          inputId="edit-teilnehmer"
-          [ngModel]="d.invitees"
-          (ngModelChange)="setInvitees($event)"
-          [suggestions]="suggestions()"
-          (completeMethod)="searchInvitees($event)"
-          optionLabel="name"
-          [multiple]="true"
-          [dropdown]="true"
-          [forceSelection]="true"
-          [minLength]="1"
-          placeholder="Name eingeben …"
-          appendTo="body"
-          styleClass="w-full"
-        >
-          <ng-template #item let-i>
-            <div class="invitee-option">
-              <span>{{ i.name }}</span>
-              <span class="invitee-option__meta">{{ i.department }}</span>
-            </div>
-          </ng-template>
-        </p-autocomplete>
-        <small class="seats" [class.seats--full]="roomFull()" aria-live="polite">
-          <i class="pi pi-users" aria-hidden="true"></i>
-          {{ seatsTaken() }} von {{ seatCapacity() }} Plätzen belegt, Sie eingerechnet
-          @if (d.online) {
-            <span class="seats__online">· {{ d.onlineInvitees.length }} online</span>
-          }
-        </small>
-      </div>
-
-      <app-collapsible title="Weitere Angaben" hint="optional" class="edit__more" [(open)]="moreOpen">
-        <div class="online">
-          <div class="online__text">
-            <label for="edit-online">Auch per Videokonferenz verfügbar</label>
-            <small>
-              @if (onlineLocked()) {
-                Zum Ausschalten erst die Online-Teilnehmenden entfernen.
-              } @else {
-                Online-Teilnehmende belegen keinen Platz im Raum.
-              }
-            </small>
-          </div>
-          <p-toggleswitch inputId="edit-online" [ngModel]="d.online" (ngModelChange)="setOnline($event)" [disabled]="onlineLocked()" />
-        </div>
-
-        @if (d.online) {
-          <div class="field online__people">
-            <label for="edit-online-teilnehmer">Online zugeschaltet</label>
-            <p-autocomplete
-              inputId="edit-online-teilnehmer"
-              [ngModel]="d.onlineInvitees"
-              (ngModelChange)="setOnlineInvitees($event)"
-              [suggestions]="suggestions()"
-              (completeMethod)="searchInvitees($event)"
-              optionLabel="name"
-              [multiple]="true"
-              [dropdown]="true"
-              [forceSelection]="true"
-              [minLength]="1"
-              placeholder="Name eingeben …"
-              appendTo="body"
-              styleClass="w-full"
-            >
-              <ng-template #item let-i>
-                <div class="invitee-option">
-                  <span>{{ i.name }}</span>
-                  <span class="invitee-option__meta">{{ i.department }}</span>
-                </div>
-              </ng-template>
-            </p-autocomplete>
-          </div>
-        }
-      </app-collapsible>
+      <app-booking-form
+        prefix="edit"
+        [draft]="d"
+        (draftChange)="change($event)"
+        [state]="state"
+        [organizerId]="b.userId"
+        [conflict]="conflict()"
+        [error]="action.error()"
+        (submitted)="save()"
+      />
     }
   }
 
   <ng-template #footer>
-    <p-button label="Abbrechen" severity="secondary" [outlined]="true" (onClick)="close.emit()" />
-    <p-button label="Speichern" icon="pi pi-check" [disabled]="invalid() || unchanged()" (onClick)="save()" />
+    <app-booking-footer
+      action="Speichern"
+      [summary]="state.summary()"
+      [taken]="conflict() !== null"
+      [busy]="action.busy()"
+      [disabled]="state.problem() !== null || unchanged() || gone()"
+      (dismiss)="close.emit()"
+      (confirm)="save()"
+    />
   </ng-template>
 </p-dialog>

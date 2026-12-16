@@ -9,6 +9,7 @@
       <app-empty-state
         icon="pi pi-check-circle"
         title="Keine offenen Einladungen"
+        text="Lädt Sie jemand zu einem Termin ein, erscheint die Einladung hier."
         [compact]="true"
       />
     }
@@ -26,21 +27,21 @@
             <p class="card__time">Eingegangen {{ i.createdAt | date: 'dd.MM.y' }}</p>
           </div>
           <div class="card__actions">
-            <p-button label="Annehmen" icon="pi pi-check" (onClick)="accept(i)" />
-            <p-button label="Ablehnen" icon="pi pi-times" severity="secondary" [outlined]="true" (onClick)="decline(i)" />
+            <p-button label="Annehmen" icon="pi pi-check" [loading]="isPending(i, 'accepted')" [disabled]="pending() !== null" (onClick)="respond(i, 'accepted')" />
+            <p-button label="Ablehnen" icon="pi pi-times" severity="secondary" [outlined]="true" [loading]="isPending(i, 'declined')" [disabled]="pending() !== null" (onClick)="respond(i, 'declined')" />
           </div>
         </li>
       }
     </ul>
   </section>
 
-  @if (answered().length > 0) {
+  @if (earlier().length > 0) {
     <section aria-labelledby="done-heading" class="answered">
-      <h2 id="done-heading">Beantwortet</h2>
+      <h2 id="done-heading">Beantwortet oder vorbei</h2>
       <ul class="list">
-        @for (i of answered(); track i.id) {
+        @for (i of earlier(); track i.id) {
           <li class="card">
-            <div class="card__icon card__icon--muted" aria-hidden="true"><i class="pi" [class.pi-check]="i.status === 'accepted'" [class.pi-times]="i.status === 'declined'"></i></div>
+            <div class="card__icon card__icon--muted" aria-hidden="true"><i class="pi" [class.pi-check]="i.status === 'accepted'" [class.pi-times]="i.status === 'declined'" [class.pi-clock]="i.status === 'open'"></i></div>
             <div class="card__body">
               <p class="card__title">„{{ i.title }}“ von {{ i.fromName }}</p>
               <p class="card__meta">
@@ -51,8 +52,22 @@
             <div class="card__actions">
               @if (i.status === 'accepted') {
                 <p-tag value="Zugesagt" severity="success" icon="pi pi-check" />
-              } @else {
+              } @else if (i.status === 'declined') {
                 <p-tag value="Abgesagt" severity="secondary" icon="pi pi-times" />
+              } @else {
+                <p-tag value="Nicht beantwortet" severity="secondary" icon="pi pi-clock" />
+              }
+              @if (!isPast(i)) {
+                @let other = i.status === 'accepted' ? 'declined' : 'accepted';
+                <p-button
+                  [label]="other === 'accepted' ? 'Doch annehmen' : 'Doch ablehnen'"
+                  severity="secondary"
+                  [text]="true"
+                  size="small"
+                  [loading]="isPending(i, other)"
+                  [disabled]="pending() !== null"
+                  (onClick)="respond(i, other)"
+                />
               }
             </div>
           </li>

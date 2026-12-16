@@ -1,10 +1,9 @@
-@if (boot.failed()) {
+@if (boot.error(); as error) {
   <div class="boot-error">
     <main class="boot-error__card" role="alert">
       <span class="boot-error__icon" aria-hidden="true"><i class="pi pi-exclamation-triangle"></i></span>
       <h1>Daten konnten nicht geladen werden</h1>
-      <p>Keine Verbindung zum Server. Bitte Netzwerk prüfen und erneut versuchen.</p>
-      <p class="boot-error__hint">Prototyp: ausgelöst über „Ladefehler simulieren“ in den Einstellungen.</p>
+      <p>{{ error }}</p>
       <p-button label="Erneut versuchen" icon="pi pi-refresh" (onClick)="boot.retry()" />
     </main>
   </div>
@@ -36,6 +35,14 @@
     </p-drawer>
 
     <main id="hauptinhalt" class="shell__main" tabindex="-1">
+      <div role="status">
+        @if (sync.offline()) {
+          <p class="offline">
+            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+            Keine Verbindung zum Server. Die angezeigten Buchungen sind möglicherweise nicht aktuell.
+          </p>
+        }
+      </div>
       <router-outlet />
     </main>
   </div>

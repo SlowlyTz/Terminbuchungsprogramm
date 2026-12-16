@@ -1,82 +1,67 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ButtonModule } from '@openng/optimus-ui/button';
 import { CardModule } from '@openng/optimus-ui/card';
-import { ToggleSwitchModule } from '@openng/optimus-ui/toggleswitch';
+import { MessageModule } from '@openng/optimus-ui/message';
+import { PasswordModule } from '@openng/optimus-ui/password';
 
-import { AuthService } from '../../core/auth.service';
-import { BootService } from '../../core/boot.service';
+import { Action } from '../../core/action';
+import { ApiService } from '../../core/api.service';
 import { Notify } from '../../core/notify.service';
+
+const MIN_LENGTH = 8;
 
 @Component({
   selector: 'app-settings',
-  imports: [FormsModule, CardModule, ToggleSwitchModule],
-  template: `
-    <div class="page">
-      <header class="page-header">
-        <h1>Einstellungen</h1>
-      </header>
-
-      <p-card header="Benachrichtigungen">
-        <div class="row">
-          <label for="mail">E-Mail-Bestätigung bei jeder Buchung</label>
-          <p-toggleswitch inputId="mail" [ngModel]="mail" (ngModelChange)="setMail($event)" />
-        </div>
-      </p-card>
-
-      <p-card header="Nur im Prototyp" styleClass="mt">
-        <div class="row">
-          <div>
-            <label for="admin">Admin-Rechte</label>
-            <p class="hint">Zeigt „Verwaltung“ im Profilmenü.</p>
-          </div>
-          <p-toggleswitch inputId="admin" [ngModel]="auth.isAdmin()" (ngModelChange)="auth.setAdmin($event)" />
-        </div>
-
-        <div class="row">
-          <div>
-            <label for="fehler">Ladefehler simulieren</label>
-            <p class="hint">Zeigt die Fehleransicht bei abgerissener Verbindung.</p>
-          </div>
-          <p-toggleswitch inputId="fehler" [ngModel]="boot.simulateError()" (ngModelChange)="simulateError($event)" />
-        </div>
-      </p-card>
-    </div>
-  `,
+  imports: [FormsModule, ButtonModule, CardModule, MessageModule, PasswordModule],
+  templateUrl: './settings.html',
   styles: `
-    .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-
-      & + .row {
-        margin-top: 1rem;
-        padding-top: 1rem;
-        border-top: 1px solid var(--p-content-border-color);
-      }
-    }
-
-    label { font-weight: 600; }
-    .hint { margin: 0.125rem 0 0; font-size: 0.875rem; color: var(--p-text-muted-color); }
-    :host ::ng-deep .mt { margin-top: 1rem; display: block; }
+    form { max-width: 26rem; }
+    .hint { color: var(--p-text-muted-color); font-size: 0.875rem; }
+    p.hint { margin: 0 0 1rem; font-size: 1rem; }
+    p-message { display: block; margin-bottom: 1rem; }
   `,
 })
 export class Settings {
-  readonly auth = inject(AuthService);
-  readonly boot = inject(BootService);
+  private readonly api = inject(ApiService);
   private readonly notify = inject(Notify);
 
-  mail = true;
+  readonly minLength = MIN_LENGTH;
+  readonly current = signal('');
+  readonly next = signal('');
+  readonly repeat = signal('');
+  readonly submitted = signal(false);
+  readonly action = new Action();
+  private readonly rejected = signal<string | null>(null);
 
-  setMail(on: boolean): void {
-    this.mail = on;
-    this.notify.success(on ? 'E-Mail-Bestätigung eingeschaltet.' : 'E-Mail-Bestätigung ausgeschaltet.', 'Gespeichert');
-  }
+  readonly currentError = computed(() => {
+    if (this.rejected() === this.current() && this.current()) return 'Das aktuelle Passwort ist falsch.';
+    return this.submitted() && !this.current() ? 'Bitte geben Sie Ihr aktuelles Passwort ein.' : null;
+  });
+  readonly nextError = computed(() => {
+    if (!this.submitted()) return null;
+    if (this.next().length < MIN_LENGTH) return `Das neue Passwort braucht mindestens ${MIN_LENGTH} Zeichen.`;
+    return this.next() === this.current() ? 'Das neue Passwort muss sich vom aktuellen unterscheiden.' : null;
+  });
+  readonly repeatError = computed(() =>
+    this.submitted() && this.repeat() !== this.next() ? 'Die beiden neuen Passwörter stimmen nicht überein.' : null,
+  );
 
-  /** Switching this on reloads straight away, so the error screen is visible at once. */
-  simulateError(on: boolean): void {
-    this.boot.simulateError.set(on);
-    if (on) this.boot.start();
-    else this.notify.info('Ladefehler ausgeschaltet.');
+  async save(): Promise<void> {
+    this.submitted.set(true);
+    if (this.currentError() || this.nextError() || this.repeatError()) return;
+
+    const result = await this.action.run(() => this.api.changePassword(this.current(), this.next()));
+    if (!result.ok) {
+      if (result.error?.code === 'WRONG_PASSWORD') {
+        this.action.error.set(null);
+        this.rejected.set(this.current());
+        document.getElementById('aktuell')?.focus();
+      }
+      return;
+    }
+    this.notify.success('Auf anderen Geräten müssen Sie sich neu anmelden.', 'Passwort geändert');
+    this.submitted.set(false);
+    for (const field of [this.current, this.next, this.repeat]) field.set('');
   }
 }

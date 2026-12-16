@@ -1,12 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import './env.js';
 import { createApp } from './app.js';
 import { createDatabase } from './database.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const envFile = path.join(__dirname, '.env');
-if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+import { deleteExpiredSessions } from './sessions.js';
 
 const database = createDatabase();
 const app = createApp({ database });
@@ -15,6 +10,13 @@ const port = Number(process.env.PORT) || 3000;
 const server = app.listen(port, () => {
   console.log(`Terminbuchung backend listening on port ${port}`);
 });
+
+if (process.env.DB_USER && process.env.DB_NAME) {
+  const cleanUp = () => deleteExpiredSessions(database)
+    .catch((error) => console.error('Could not delete expired sessions', error));
+  cleanUp();
+  setInterval(cleanUp, 60 * 60 * 1000).unref();
+}
 
 let shuttingDown = false;
 async function shutdown() {

@@ -7,20 +7,15 @@ import { InputTextModule } from '@openng/optimus-ui/inputtext';
 import { MessageModule } from '@openng/optimus-ui/message';
 import { PasswordModule } from '@openng/optimus-ui/password';
 
-import { DEMO_PASSWORD, LoginResult, MAX_ATTEMPTS, WARN_AFTER_ATTEMPTS, AuthService } from '../../core/auth.service';
+import { Action } from '../../core/action';
+import { ApiError } from '../../core/api-error';
+import { ApiService, AppConfig } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
+import { toTime } from '../../core/booking-rules';
+import { safeReturnUrl } from '../../core/return-url';
 import { ThemeService } from '../../core/theme.service';
 
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const STORAGE_KEY = 'raumbuchung.email';
-
-/** Mock only: a short pause so the pending state on the button is visible. */
-const FAKE_REQUEST_MS = 400;
-
-const ERROR_TEXT: Record<Exclude<LoginResult, 'ok'>, string> = {
-  'wrong-credentials': 'E-Mail-Adresse oder Passwort ist falsch.',
-  'account-locked': 'Konto gesperrt. Bitte an die IT-Abteilung wenden.',
-  'too-many-attempts': `Konto nach ${MAX_ATTEMPTS} Fehlversuchen gesperrt. Bitte an die IT-Abteilung wenden.`,
-};
 
 @Component({
   selector: 'app-login',
@@ -29,6 +24,7 @@ const ERROR_TEXT: Record<Exclude<LoginResult, 'ok'>, string> = {
   styleUrl: './login.scss',
 })
 export class Login {
+  private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   readonly theme = inject(ThemeService);
@@ -36,82 +32,70 @@ export class Login {
   /** Where to continue after signing in; set by the guard as ?weiter=<url>. */
   readonly weiter = input<string>();
 
-  readonly demoPassword = DEMO_PASSWORD;
+  /** Accounts for presentations; stays null unless the server runs in demo mode. */
+  readonly demo = signal<AppConfig | null>(null);
 
-  readonly email = signal(storedEmail());
+  readonly email = signal('');
   readonly password = signal('');
-  readonly remember = signal(storedEmail() !== '');
+  readonly remember = signal(false);
   readonly submitted = signal(false);
-  readonly busy = signal(false);
-  readonly error = signal<Exclude<LoginResult, 'ok'> | null>(null);
 
-  readonly lockedOut = this.auth.lockedOut;
-  readonly remainingAttempts = this.auth.remainingAttempts;
+  private readonly action = new Action();
+  readonly busy = this.action.busy;
+  readonly errorText = signal<string | null>(null);
+  /** Sent by the server only when the account is about to be locked. */
+  readonly remainingAttempts = signal<number | null>(null);
 
   readonly emailInvalid = computed(() => this.submitted() && !EMAIL_PATTERN.test(this.email().trim()));
   readonly emailMissing = computed(() => this.submitted() && this.email().trim() === '');
   readonly passwordMissing = computed(() => this.submitted() && this.password() === '');
 
-  readonly errorText = computed(() => {
-    const e = this.error();
-    return e ? ERROR_TEXT[e] : null;
-  });
+  constructor() {
+    // Without an answer the page simply shows no demo accounts; signing in reports the problem.
+    this.api.config().then(
+      (config) => this.demo.set(config.demoMode && config.demoAccounts?.length ? config : null),
+      () => undefined,
+    );
+  }
 
-  /** Warn before the account is locked, but only while it still can be saved. */
-  readonly showAttemptWarning = computed(
-    () => this.auth.attempts() >= WARN_AFTER_ATTEMPTS && !this.lockedOut() && this.error() !== null,
-  );
-
-  submit(): void {
+  async submit(): Promise<void> {
+    if (this.busy()) return;
     this.submitted.set(true);
-    this.error.set(null);
-
-    if (this.lockedOut()) {
-      this.error.set('too-many-attempts');
-      return;
-    }
+    this.errorText.set(null);
+    this.remainingAttempts.set(null);
     if (this.emailInvalid() || this.passwordMissing()) return;
 
-    this.busy.set(true);
-    setTimeout(() => {
-      const result = this.auth.login(this.email(), this.password());
-      this.busy.set(false);
+    const result = await this.action.run(() => this.auth.login(this.email(), this.password(), this.remember()));
+    if (result.ok) {
+      await this.router.navigateByUrl(safeReturnUrl(this.weiter()));
+      return;
+    }
+    if (!result.error) return;
 
-      if (result === 'ok') {
-        rememberEmail(this.remember() ? this.email().trim() : '');
-        this.router.navigateByUrl(this.weiter() || '/');
-        return;
-      }
+    this.errorText.set(messageFor(result.error));
+    if (result.error.offline) return; // the password was not the problem, so it stays
 
-      this.error.set(result);
-      this.password.set('');
-      // Send the caret back to the password field so a retry needs no mouse.
-      queueMicrotask(() => document.getElementById('passwort')?.focus());
-    }, FAKE_REQUEST_MS);
+    const remaining = result.error.extra['remainingAttempts'];
+    this.remainingAttempts.set(typeof remaining === 'number' && remaining > 0 ? remaining : null);
+    this.password.set('');
+    this.submitted.set(false);
+    // Send the caret back to the password field so a retry needs no mouse.
+    setTimeout(() => document.getElementById('passwort')?.focus());
   }
 
   /** Demo shortcut: fills in the account and signs in right away. */
   useDemoAccount(email: string): void {
     if (this.busy()) return;
     this.email.set(email);
-    this.password.set(DEMO_PASSWORD);
-    this.submit();
+    this.password.set(this.demo()?.demoPassword ?? '');
+    if (this.password()) void this.submit();
   }
 }
 
-function storedEmail(): string {
-  try {
-    return localStorage.getItem(STORAGE_KEY) ?? '';
-  } catch {
-    return '';
+function messageFor(error: ApiError): string {
+  const until = new Date(String(error.extra['lockedUntil'] ?? ''));
+  if (error.code === 'ACCOUNT_LOCKED' && !isNaN(until.getTime())) {
+    return `Zu viele Fehlversuche. Das Konto ist bis ${toTime(until)} Uhr gesperrt.`;
   }
-}
-
-function rememberEmail(email: string): void {
-  try {
-    if (email) localStorage.setItem(STORAGE_KEY, email);
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Storage may be unavailable (private mode); the address is then not prefilled next time.
-  }
+  return error.message;
 }

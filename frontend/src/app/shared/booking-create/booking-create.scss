@@ -1,0 +1,24 @@
+.done {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin-bottom: 1.25rem;
+  padding: 0.875rem 1rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--p-green-500, #22c55e) 14%, var(--p-content-background));
+
+  p { margin: 0; }
+}
+
+.done__icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--p-green-700, #15803d);
+  color: #fff;
+}
+
+.done__hint { margin: 1.25rem 0 0; color: var(--p-text-muted-color); }

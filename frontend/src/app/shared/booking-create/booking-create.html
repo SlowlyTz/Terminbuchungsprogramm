@@ -1,0 +1,59 @@
+<!-- A click beside the dialog must not throw away the form or the confirmation. -->
+<p-dialog
+  [header]="header()"
+  [visible]="visible()"
+  (visibleChange)="!$event && dismiss()"
+  [modal]="true"
+  [draggable]="false"
+  position="top"
+  [style]="{ width: '36rem' }"
+  [breakpoints]="{ '640px': '95vw' }"
+  styleClass="booking-dialog"
+>
+  @if (confirmed(); as b) {
+    <div class="done" role="status">
+      <span class="done__icon" aria-hidden="true"><i class="pi pi-check"></i></span>
+      <p><strong>{{ confirmedLine() }}</strong>, gebucht für {{ b.userName }}</p>
+    </div>
+
+    <h3>{{ b.title }}</h3>
+    <app-booking-facts [booking]="b" personLabel="Gebucht für" />
+
+    <p class="done__hint">
+      @if (invited() > 0) {
+        Eingeladene sehen den Termin in der Raumbuchung unter „Benachrichtigungen“.
+      }
+      Ändern oder stornieren können Sie die Buchung unter „Meine Buchungen“.
+    </p>
+  } @else if (draft(); as d) {
+    <app-booking-form
+      prefix="neu"
+      [draft]="d"
+      (draftChange)="change($event)"
+      [state]="state"
+      [organizerId]="userId()"
+      [conflict]="conflict()"
+      [error]="action.error()"
+      (submitted)="book()"
+    />
+  }
+
+  <ng-template #footer>
+    @if (confirmed(); as b) {
+      <p-button label="Buchung stornieren" icon="pi pi-trash" severity="danger" [outlined]="true" (onClick)="toCancel.set(b)" />
+      <p-button #done label="Fertig" icon="pi pi-check" (onClick)="dismiss()" />
+    } @else {
+      <app-booking-footer
+        action="Buchen"
+        [summary]="state.summary()"
+        [taken]="conflict() !== null"
+        [busy]="action.busy()"
+        [disabled]="state.problem() !== null"
+        (dismiss)="dismiss()"
+        (confirm)="book()"
+      />
+    }
+  </ng-template>
+</p-dialog>
+
+<app-booking-cancel [booking]="toCancel()" (close)="toCancel.set(null)" (cancelled)="dismiss()" />

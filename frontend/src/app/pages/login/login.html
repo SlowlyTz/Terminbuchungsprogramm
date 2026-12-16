@@ -20,9 +20,9 @@
       @if (errorText(); as text) {
         <p-message severity="error" icon="pi pi-exclamation-circle" styleClass="auth__message">{{ text }}</p-message>
       }
-      @if (showAttemptWarning()) {
+      @if (remainingAttempts(); as n) {
         <p-message severity="warn" icon="pi pi-lock" styleClass="auth__message">
-          Noch {{ remainingAttempts() }} {{ remainingAttempts() === 1 ? 'Versuch' : 'Versuche' }}, danach wird das Konto gesperrt.
+          Noch {{ n }} {{ n === 1 ? 'Versuch' : 'Versuche' }}, danach wird das Konto vorübergehend gesperrt.
         </p-message>
       }
     </div>
@@ -39,7 +39,7 @@
           placeholder="vorname.nachname@firma.de"
           [ngModel]="email()"
           (ngModelChange)="email.set($event)"
-          [disabled]="lockedOut() || busy()"
+          [disabled]="busy()"
           [attr.aria-invalid]="emailInvalid() ? 'true' : null"
           [attr.aria-describedby]="emailInvalid() ? 'email-fehler' : null"
         >
@@ -62,12 +62,12 @@
           (ngModelChange)="password.set($event)"
           [feedback]="false"
           [toggleMask]="true"
-          [disabled]="lockedOut() || busy()"
+          [disabled]="busy()"
           styleClass="w-full"
           inputStyleClass="w-full"
         />
         @if (passwordMissing()) {
-          <small class="field__error">
+          <small class="field__error" role="alert">
             <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
             Bitte geben Sie Ihr Passwort ein.
           </small>
@@ -82,7 +82,7 @@
             [ngModel]="remember()"
             (ngModelChange)="remember.set($event)"
             name="merken"
-            [disabled]="lockedOut() || busy()"
+            [disabled]="busy()"
           />
           <label for="merken">Angemeldet bleiben</label>
         </div>
@@ -94,29 +94,26 @@
         [label]="busy() ? 'Anmelden …' : 'Anmelden'"
         icon="pi pi-sign-in"
         [loading]="busy()"
-        [disabled]="lockedOut()"
         size="large"
         styleClass="w-full"
       />
     </form>
 
-    <section class="auth__demo" aria-labelledby="demo-heading">
-      <h2 id="demo-heading"><i class="pi pi-info-circle" aria-hidden="true"></i> Zugänge für die Vorführung</h2>
-      <p>Passwort für alle Konten: <code>{{ demoPassword }}</code></p>
-      <ul>
-        <li>
-          <button type="button" [disabled]="busy()" (click)="useDemoAccount('felix.brandt@firma.de')">felix.brandt&#64;firma.de</button>
-          <span>Administrator</span>
-        </li>
-        <li>
-          <button type="button" [disabled]="busy()" (click)="useDemoAccount('harald.weizmann@firma.de')">harald.weizmann&#64;firma.de</button>
-          <span>Nutzer</span>
-        </li>
-        <li>
-          <button type="button" [disabled]="busy()" (click)="useDemoAccount('jonas.pfeiffer@firma.de')">jonas.pfeiffer&#64;firma.de</button>
-          <span>gesperrtes Konto</span>
-        </li>
-      </ul>
-    </section>
+    @if (demo(); as d) {
+      <section class="auth__demo" aria-labelledby="demo-heading">
+        <h2 id="demo-heading"><i class="pi pi-info-circle" aria-hidden="true"></i> Zugänge für die Vorführung</h2>
+        @if (d.demoPassword) {
+          <p>Passwort für alle Konten: <code>{{ d.demoPassword }}</code></p>
+        }
+        <ul>
+          @for (a of d.demoAccounts; track a.email) {
+            <li>
+              <button type="button" [disabled]="busy()" (click)="useDemoAccount(a.email)">{{ a.email }}</button>
+              <span>{{ a.label }}</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
   </main>
 </div>

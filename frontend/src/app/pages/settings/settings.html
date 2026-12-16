@@ -1,0 +1,43 @@
+<div class="page">
+  <header class="page-header">
+    <h1>Einstellungen</h1>
+  </header>
+
+  <p-card header="Passwort ändern">
+    <p class="hint">Danach bleiben Sie hier angemeldet, auf anderen Geräten nicht.</p>
+
+    <form (ngSubmit)="save()" novalidate>
+      <div class="field">
+        <label for="aktuell">Aktuelles Passwort</label>
+        <p-password inputId="aktuell" name="aktuell" autocomplete="current-password" [feedback]="false" [toggleMask]="true" [ngModel]="current()" (ngModelChange)="current.set($event)" styleClass="w-full" inputStyleClass="w-full" />
+        @if (currentError(); as text) {
+          <small class="field__error" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ text }}</small>
+        }
+      </div>
+
+      <div class="field">
+        <label for="neu">Neues Passwort</label>
+        <p-password inputId="neu" name="neu" autocomplete="new-password" [feedback]="false" [toggleMask]="true" [ngModel]="next()" (ngModelChange)="next.set($event)" styleClass="w-full" inputStyleClass="w-full" />
+        @if (nextError(); as text) {
+          <small class="field__error" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ text }}</small>
+        } @else {
+          <small class="hint">Mindestens {{ minLength }} Zeichen</small>
+        }
+      </div>
+
+      <div class="field">
+        <label for="wiederholen">Neues Passwort wiederholen</label>
+        <p-password inputId="wiederholen" name="wiederholen" autocomplete="new-password" [feedback]="false" [toggleMask]="true" [ngModel]="repeat()" (ngModelChange)="repeat.set($event)" styleClass="w-full" inputStyleClass="w-full" />
+        @if (repeatError(); as text) {
+          <small class="field__error" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ text }}</small>
+        }
+      </div>
+
+      @if (action.error(); as text) {
+        <p-message severity="error">{{ text }}</p-message>
+      }
+
+      <p-button type="submit" label="Passwort ändern" icon="pi pi-check" [loading]="action.busy()" />
+    </form>
+  </p-card>
+</div>

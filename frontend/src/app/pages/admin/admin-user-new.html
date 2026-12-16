@@ -3,14 +3,19 @@
   <span>Zurück zur Benutzerliste</span>
 </a>
 
+@if (loading.error(); as text) {
+  <app-load-error [text]="text" (retry)="load()" />
+}
+
 @if (created(); as u) {
   <div id="benutzer-angelegt" tabindex="-1">
     <p-message severity="success" icon="pi pi-check-circle">
       <div class="confirmed">
         <strong>{{ u.firstName }} {{ u.lastName }} wurde angelegt.</strong>
-        <span>Erstpasswort per E-Mail an {{ u.email }} gesendet.</span>
+        <span>Anmeldung mit {{ u.email }} und dem folgenden Passwort.</span>
       </div>
     </p-message>
+    <app-one-time-password [password]="initialPassword()" [name]="u.firstName + ' ' + u.lastName" />
     <div class="after">
       <p-button label="Zur Benutzerliste" icon="pi pi-list" routerLink="../" />
       <p-button label="Weiteren Benutzer anlegen" icon="pi pi-user-plus" severity="secondary" [outlined]="true" (onClick)="reset()" />
@@ -18,9 +23,9 @@
   </div>
 } @else {
   <h2>Neuen Benutzer anlegen</h2>
-  <p class="muted">Das Erstpasswort wird per E-Mail verschickt.</p>
+  <p class="muted">Nach dem Anlegen sehen Sie einmalig das Erstpasswort zum Weitergeben.</p>
 
-  <form class="form" (ngSubmit)="!invalid() && reviewOpen.set(true)">
+  <form class="form" (ngSubmit)="review()">
     <div class="row">
       <div class="field">
         <label for="vorname">Vorname *</label>
@@ -34,12 +39,17 @@
 
     <div class="field">
       <label for="email">E-Mail *</label>
-      <input pInputText id="email" type="email" [ngModel]="draft().email" (ngModelChange)="patch({ email: $event })" name="email" required autocomplete="off" placeholder="vorname.nachname@firma.de">
+      <input pInputText id="email" type="email" [ngModel]="draft().email" (ngModelChange)="patch({ email: $event })" name="email" required autocomplete="off" placeholder="vorname.nachname@firma.de" [attr.aria-invalid]="emailTaken() ? 'true' : null" aria-describedby="email-fehler">
+      <div id="email-fehler" role="alert">
+        @if (emailTaken()) {
+          <small class="field__error"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Diese E-Mail-Adresse gehört schon zu einem anderen Konto.</small>
+        }
+      </div>
     </div>
 
     <div class="field">
       <label for="abteilung">Abteilung *</label>
-      <p-select inputId="abteilung" [options]="departments" [ngModel]="draft().department" (ngModelChange)="patch({ department: $event })" name="department" placeholder="Abteilung auswählen" [editable]="true" appendTo="body" styleClass="w-full" />
+      <p-select inputId="abteilung" [options]="departments()" [ngModel]="draft().department" (ngModelChange)="patch({ department: $event })" name="department" placeholder="Abteilung auswählen" appendTo="body" styleClass="w-full" />
     </div>
 
     <fieldset class="roles">
@@ -62,7 +72,7 @@
 
     <div class="actions">
       <p-button label="Abbrechen" severity="secondary" [outlined]="true" routerLink="../" />
-      <p-button type="submit" label="Angaben prüfen" icon="pi pi-arrow-right" iconPos="right" [disabled]="invalid()" />
+      <p-button type="submit" label="Angaben prüfen" icon="pi pi-arrow-right" iconPos="right" [disabled]="invalid() || emailTaken()" />
     </div>
   </form>
 }
@@ -74,8 +84,11 @@
     <dt>Abteilung</dt><dd>{{ draft().department }}</dd>
     <dt>Rolle</dt><dd>{{ roleLabels[draft().role] }}</dd>
   </dl>
+  @if (saving.error(); as text) {
+    <p-message severity="error" role="alert" class="failed">{{ text }}</p-message>
+  }
   <ng-template #footer>
-    <p-button label="Zurück" severity="secondary" [outlined]="true" (onClick)="reviewOpen.set(false)" />
-    <p-button label="Benutzer anlegen" icon="pi pi-check" (onClick)="confirm()" />
+    <p-button label="Zurück" severity="secondary" [outlined]="true" [disabled]="saving.busy()" (onClick)="reviewOpen.set(false)" />
+    <p-button label="Benutzer anlegen" icon="pi pi-check" [loading]="saving.busy()" (onClick)="confirm()" />
   </ng-template>
 </p-dialog>

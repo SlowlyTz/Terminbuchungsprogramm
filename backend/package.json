@@ -7,13 +7,19 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "demo:reset": "node scripts/demo-reset.js"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "express": "^5.1.0",
+    "express-session": "^1.19.0",
     "mariadb": "^3.5.5"
   },
   "devDependencies": {
     "supertest": "^7.3.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

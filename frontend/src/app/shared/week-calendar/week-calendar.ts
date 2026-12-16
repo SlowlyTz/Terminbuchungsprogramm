@@ -1,7 +1,9 @@
 import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, ElementRef, afterRenderEffect, computed, inject, input, output, signal } from '@angular/core';
 
+import { DAY_END, DAY_START, earliestStart } from '../../core/booking-rules';
 import { Booking } from '../../core/models';
+import { CalendarLegend } from '../calendar-legend/calendar-legend';
 
 export interface CalendarDay {
   date: Date;
@@ -39,7 +41,7 @@ const DEFAULT_SLOTS = 2;
 
 @Component({
   selector: 'app-week-calendar',
-  imports: [DatePipe],
+  imports: [DatePipe, CalendarLegend],
   templateUrl: './week-calendar.html',
   styleUrl: './week-calendar.scss',
   host: { '(document:keydown.escape)': 'cancelDrag()' },
@@ -50,8 +52,8 @@ export class WeekCalendar {
   readonly days = input.required<Date[]>();
   readonly bookings = input.required<Booking[]>();
   readonly currentUserId = input.required<number>();
-  readonly hourStart = input(7);
-  readonly hourEnd = input(19);
+  readonly hourStart = input(DAY_START);
+  readonly hourEnd = input(DAY_END);
   /** A booking that was just created; it pulses once and is scrolled into view. */
   readonly highlightId = input<number | null>(null);
 
@@ -79,6 +81,7 @@ export class WeekCalendar {
     const dayMinutes = (this.hourEnd() - this.hourStart()) * 60;
     const today = this.now();
     const now = today.getTime();
+    const earliest = earliestStart(today);
     const fmt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
     return this.days().map((date) => {
       const dayStart = new Date(date);
@@ -93,8 +96,8 @@ export class WeekCalendar {
         const start = new Date(dayStart.getTime() + m * 60_000);
         const end = new Date(start.getTime() + SLOT_MINUTES * 60_000);
         const booked = dayBookings.some((b) => b.start < end && b.end > start);
-        // Nothing can be booked in the past, so those slots are not offered either.
-        const past = end.getTime() <= now;
+        // Nothing can be booked in the past; a running slot is offered while some of it is left.
+        const past = end <= earliest;
         const state = booked ? 'belegt' : past ? 'vergangen' : 'frei, Buchung beginnen';
         slots.push({ start, booked, past, label: `${fmt.format(start)}, ${hhmm(start)} Uhr – ${state}` });
       }
@@ -125,8 +128,7 @@ export class WeekCalendar {
     if (!range) return null;
 
     const slots = this.model()[range.day].slots;
-    const start = slots[range.from].start;
-    const end = new Date(slots[range.to].start.getTime() + SLOT_MINUTES * 60_000);
+    const { start, end } = this.times(range);
     return {
       day: range.day,
       top: (range.from / slots.length) * 100,
@@ -212,10 +214,18 @@ export class WeekCalendar {
 
   private emitRange(range: SlotRange | null): void {
     if (!range) return;
+    this.rangeSelected.emit(this.times(range));
+  }
+
+  /** The running half hour starts at the next quarter instead of in the past. */
+  private times(range: SlotRange): { start: Date; end: Date } {
     const slots = this.model()[range.day].slots;
     const start = slots[range.from].start;
-    const end = new Date(slots[range.to].start.getTime() + SLOT_MINUTES * 60_000);
-    this.rangeSelected.emit({ start, end });
+    const earliest = earliestStart(this.now());
+    return {
+      start: start < earliest && start <= this.now() ? earliest : start,
+      end: new Date(slots[range.to].start.getTime() + SLOT_MINUTES * 60_000),
+    };
   }
 
   private isFree(day: number, slot: number): boolean {

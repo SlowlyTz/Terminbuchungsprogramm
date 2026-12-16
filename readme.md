@@ -9,84 +9,119 @@ Stack: Angular 21 + Optimus UI · Express 5 (Node 22) · MariaDB 10.11
 ```
 backend/    Express-API, liefert den Angular-Build aus (Port 3000)
 frontend/   Angular-App
-db/         Schema und Seeds
-docs/       Personas, Stack-Entscheidung, Aufgabenplan, ERD (docs/db/)
+db/         Schema (010), Testdaten (02x), Ergänzungen für die Anwendung (030)
+docs/       API, Personas, Stack-Entscheidung, Aufgabenplan, ERD (docs/db/)
 ```
 
 ## Dokumentation
 
+- [API](docs/api.md)
 - [Aufgabenplan](docs/plan.md)
 - [Personas](<docs/Personas - LF10 Benutzerschnittstellen.pdf>)
 - [Stack-Entscheidung](<docs/Stack-Entscheidung Raumbuchung - Vorbereitung Kundengespraech (1).pdf>)
 - ERD: [Entity-Relationship-Modell](docs/db/entity-relationship-model.html) · [Erweitertes ERD](docs/db/erweitertes-erd.html) · [Erweitertes ERD (Chen, PNG)](docs/db/erweitertes-erd-chen.png)
 
-## Voraussetzungen
+## Einrichten
 
-Node 22, npm ≥ 11, MariaDB.
+Voraussetzungen: Node 22, npm ≥ 11, MariaDB ab 10.11. Alle Befehle im Projektordner.
 
-## Start
-
-```bash
-npm run start         # Frontend auf http://localhost:4200
-```
-
-Beim ersten Mal vorher `npm install` in `frontend/` ausführen.
-
-## Frontend
+**1. Datenbank** – als Datenbank-Admin, hier über `sudo mariadb`:
 
 ```bash
-cd frontend
-npm install
-npm run start         # http://localhost:4200
-npm run build         # Build nach frontend/dist
-```
-
-## Backend
-
-```bash
-cd backend
-npm install
-npm run dev           # http://localhost:3000, liefert frontend/dist aus, falls vorhanden
-npm test              # HTTP-API-Tests, keine laufende Datenbank nötig
-```
-
-Für die Raum-API vor dem Start `backend/.env.example` nach `backend/.env` kopieren
-und die lokalen Datenbank-Zugangsdaten eintragen. Das Backend lädt diese Datei
-beim Start automatisch; bereits gesetzte Umgebungsvariablen haben Vorrang.
-Ohne Datenbankkonfiguration funktionieren Health-Endpunkt und statische Dateien
-weiterhin; die Raum-API liefert dann `503`.
-
-Verfügbar: `GET /api/rooms`, optional mit `?minCapacity=10` und/oder
-`?equipment=Beamer&equipment=Whiteboard` (alle Ausstattungen erforderlich), und
-`GET /api/rooms/:id`. [API-Vertrag und Fehlerformat](docs/api.md).
-Das Frontend verwendet weiterhin Demo-Daten.
-
-## Datenbank
-
-```bash
-sudo mysql -e "CREATE DATABASE raumbuchung CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER raumbuchung@localhost IDENTIFIED BY 'geheim';
+sudo mariadb < db/010_init_db.sql
+for file in db/02*.sql; do sudo mariadb < "$file"; done   # Testdaten, nur einmal laden
+sudo mariadb < db/030_app.sql
+sudo mariadb -e "CREATE USER raumbuchung@localhost IDENTIFIED BY '<passwort>';
 GRANT SELECT, INSERT, UPDATE, DELETE ON raumbuchung.* TO raumbuchung@localhost;"
 ```
 
-Zugangsdaten in `backend/.env`:
+`010` und `030` lassen sich gefahrlos wiederholen. Ohne die Testdaten fehlen auch
+Rollen, Abteilungen und das erste Admin-Konto.
 
-```
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_NAME=raumbuchung
-DB_USER=raumbuchung
-DB_PASSWORD=geheim
-```
-
-Danach das vorhandene Schema mit einem Datenbank-Admin importieren und bei Bedarf
-die Seed-Dateien in nummerierter Reihenfolge laden:
+**2. Pakete und Konfiguration**
 
 ```bash
-mariadb -u root -p < db/010_init_db.sql
-# Optional: Testdaten; auf einer frischen Datenbank einmalig ausführen.
-for file in db/02*.sql; do mariadb -u root -p raumbuchung < "$file"; done
+npm run setup
+cp backend/.env.example backend/.env
 ```
 
-Der Anwendungsbenutzer benötigt keine DDL-Rechte. Die Backend-Verbindungen
-verwenden UTC.
+In `backend/.env` mindestens `DB_PASSWORD` und `SESSION_SECRET` eintragen, für eine
+Vorführung zusätzlich `DEMO_MODE=true`. Die Datei erklärt alle Variablen.
+
+**3. Demo-Daten** (nur mit `DEMO_MODE=true`)
+
+```bash
+npm run demo:reset
+```
+
+Das löscht alle Buchungen, das Protokoll und alle Sitzungen, stellt Testkonten und
+Testräume wieder her und legt Buchungen rund um die aktuelle Woche an. Vor jeder
+Vorführung wiederholbar. Selbst angelegte Konten und Räume bleiben bestehen.
+
+**4. Starten** – in zwei Terminals:
+
+```bash
+npm run start:backend   # http://localhost:3000
+npm start               # http://localhost:4200, leitet /api an das Backend weiter
+```
+
+## Demo-Konten
+
+Nach `demo:reset` haben alle Testkonten das Passwort `demo`, zum Beispiel:
+
+| E-Mail | Rolle |
+| --- | --- |
+| `felix.brandt@firma.de` | Administrator |
+| `harald.weizmann@firma.de` | Mitarbeiter |
+| `jonas.pfeiffer@firma.de` | gesperrtes Konto |
+
+## Tests
+
+```bash
+npm run test:backend
+```
+
+Tests mit echter Datenbank laufen nur, wenn `TEST_DB_NAME` in `backend/.env` gesetzt
+ist; sonst werden sie übersprungen. Die Testdatenbank wird bei jedem Lauf geleert:
+
+```bash
+sudo mariadb -e "CREATE DATABASE raumbuchung_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+GRANT ALL ON raumbuchung_test.* TO raumbuchung@localhost;"
+```
+
+## Produktion
+
+```bash
+npm run setup
+npm run build                     # das Backend liefert frontend/dist mit aus
+pm2 start ecosystem.config.cjs    # später: pm2 restart terminbuchung
+```
+
+- `SESSION_SECRET` ist Pflicht, sonst startet das Backend nicht.
+- Mit echten Daten `DEMO_MODE=false` und andere Passwörter: Im Demo-Modus zeigt die
+  Login-Seite Zugangsdaten für ein Admin-Konto.
+- HTTPS übernimmt ein Reverse Proxy, der Host und Protokoll weitergibt. Beispiel nginx:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Kommt der Host nicht an, werden Anmeldungen mit „fremde Website“ abgelehnt; dann
+`APP_ORIGIN=https://<domain>` setzen.
+
+Eine bestehende Installation aktualisieren:
+
+```bash
+mariadb-dump raumbuchung > <backup>.sql
+git pull
+npm run setup
+mariadb < db/030_app.sql          # als Datenbank-Admin
+# SESSION_SECRET in backend/.env ergänzen
+npm run build
+pm2 restart terminbuchung
+```

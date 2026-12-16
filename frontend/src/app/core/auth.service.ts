@@ -1,122 +1,95 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, inject } from '@angular/core';
+import { Router } from '@angular/router';
 
-import { AdminDataService } from './admin-data.service';
-import { AdminUser, User } from './models';
+import { toApiError } from './api-error';
+import { ApiService } from './api.service';
+import { User } from './models';
+import { Notify } from './notify.service';
+import { safeReturnUrl } from './return-url';
+import { Session } from './session';
 
-/** Mock only: every account in the user list signs in with this password. */
-export const DEMO_PASSWORD = 'demo';
+export type AuthState = 'signed-in' | 'signed-out' | 'unreachable';
 
-/** Failed attempts the mock tolerates before it locks the form. */
-export const MAX_ATTEMPTS = 5;
+const SIGNED_OUT: User = { id: 0, name: '', firstName: '', department: '', isAdmin: false };
 
-/** From this attempt on the form warns that the account is about to be locked. */
-export const WARN_AFTER_ATTEMPTS = 3;
-
-export type LoginResult = 'ok' | 'wrong-credentials' | 'account-locked' | 'too-many-attempts';
-
-const SIGNED_OUT: User = { id: 0, name: '', role: '', isAdmin: false, avatarUrl: null };
-
-/** Mock only: stands in for the session cookie, so a reload does not sign you out. */
-const SESSION_KEY = 'raumbuchung.session';
-
-function describe(account: AdminUser): User {
-  return {
-    id: account.id,
-    name: `${account.firstName} ${account.lastName}`,
-    role: `${account.role === 'admin' ? 'Administrator' : 'Mitarbeitende:r'}, ${account.department}`,
-    isAdmin: account.role === 'admin',
-    avatarUrl: null,
-  };
-}
-
-// Mock only: the real implementation will read the session from the backend.
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  private readonly admin = inject(AdminDataService);
+  private readonly api = inject(ApiService);
+  private readonly session = inject(Session);
+  private readonly router = inject(Router);
+  private readonly notify = inject(Notify);
+  private pending: Promise<AuthState> | null = null;
 
-  private readonly _user = signal<User>(SIGNED_OUT);
-  private readonly _signedIn = signal(false);
-  private readonly _attempts = signal(0);
-
-  readonly user = this._user.asReadonly();
-  readonly signedIn = this._signedIn.asReadonly();
-  readonly attempts = this._attempts.asReadonly();
-
-  constructor() {
-    // Restore the session after a reload, the way a session cookie would.
-    const id = storedSession();
-    const account = id === null ? undefined : this.admin.users().find((u) => u.id === id);
-    if (account?.active) {
-      this._user.set(describe(account));
-      this._signedIn.set(true);
-    }
-  }
-
-  readonly lockedOut = computed(() => this._attempts() >= MAX_ATTEMPTS);
-  readonly remainingAttempts = computed(() => Math.max(0, MAX_ATTEMPTS - this._attempts()));
-  readonly isAdmin = computed(() => this._user().isAdmin);
-  readonly initials = computed(() => {
-    const name = this._user().name;
-    if (!name) return '';
-    return name
-      .split(' ')
-      .map((p) => p[0])
+  readonly user = computed(() => this.session.user() ?? SIGNED_OUT);
+  readonly signedIn = computed(() => this.session.user() !== null);
+  readonly isAdmin = computed(() => this.user().isAdmin);
+  readonly roleText = computed(() =>
+    [this.isAdmin() ? 'Administrator' : 'Mitarbeitende:r', this.user().department].filter(Boolean).join(', '),
+  );
+  readonly initials = computed(() =>
+    this.user()
+      .name.split(' ')
+      .map((p) => p[0] ?? '')
       .join('')
       .slice(0, 2)
-      .toUpperCase();
-  });
+      .toUpperCase(),
+  );
+
+  /** Asks the server for the session unless someone is known to be signed in; used by the guards. */
+  resolve(): Promise<AuthState> {
+    if (this.signedIn()) return Promise.resolve('signed-in');
+    this.pending ??= this.load().finally(() => (this.pending = null));
+    return this.pending;
+  }
+
+  private async load(): Promise<AuthState> {
+    try {
+      this.session.open(await this.api.me());
+      return 'signed-in';
+    } catch (e) {
+      return toApiError(e).status === 401 ? 'signed-out' : 'unreachable';
+    }
+  }
+
+  async login(email: string, password: string, remember: boolean): Promise<void> {
+    this.session.open(await this.api.login(email.trim(), password, remember));
+  }
+
+  /** Throws when the server could not be told: the cookie would then still be valid. */
+  async logout(): Promise<void> {
+    try {
+      await this.api.logout();
+    } catch (e) {
+      if (toApiError(e).status !== 401) throw e;
+    }
+    this.session.clear();
+    await this.router.navigate(['/anmelden']);
+  }
 
   /**
-   * Signs the given account in. Whoever the address belongs to becomes the
-   * current user, so the prototype can be shown from several perspectives.
+   * Checks whether the cookie still belongs to the person shown. It may not after signing in
+   * from another tab; the page then starts over instead of mixing two people's data.
    */
-  login(email: string, password: string): LoginResult {
-    if (this.lockedOut()) return 'too-many-attempts';
-
-    const account = this.admin.users().find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-
-    // A disabled account is a dead end, not a wrong guess: it must not count as an attempt.
-    if (account && !account.active && password === DEMO_PASSWORD) return 'account-locked';
-
-    if (!account || password !== DEMO_PASSWORD) {
-      this._attempts.update((n) => n + 1);
-      return this.lockedOut() ? 'too-many-attempts' : 'wrong-credentials';
+  async verify(): Promise<void> {
+    const shown = this.session.user();
+    if (!shown) return;
+    const epoch = this.session.epoch;
+    try {
+      const user = await this.api.me();
+      if (epoch !== this.session.epoch) return;
+      if (user.id !== shown.id) location.reload();
+      else if (JSON.stringify(user) !== JSON.stringify(shown)) this.session.open(user);
+    } catch (e) {
+      if (toApiError(e).status === 401 && epoch === this.session.epoch) this.expire();
     }
-
-    this._attempts.set(0);
-    this._user.set(describe(account));
-    this._signedIn.set(true);
-    storeSession(account.id);
-    this.admin.log(this._user().name, 'login', 'Anmeldung über die Weboberfläche');
-    return 'ok';
   }
 
-  logout(): void {
-    if (this._signedIn()) this.admin.log(this._user().name, 'logout', '');
-    this._signedIn.set(false);
-    this._user.set(SIGNED_OUT);
-    storeSession(null);
-  }
-
-  setAdmin(isAdmin: boolean): void {
-    this._user.update((u) => ({ ...u, isAdmin, role: `${isAdmin ? 'Administrator' : 'Mitarbeitende:r'}, ${u.role.split(', ')[1] ?? 'IT'}` }));
-  }
-}
-
-function storedSession(): number | null {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    return raw === null ? null : Number(raw);
-  } catch {
-    return null;
-  }
-}
-
-function storeSession(id: number | null): void {
-  try {
-    if (id === null) sessionStorage.removeItem(SESSION_KEY);
-    else sessionStorage.setItem(SESSION_KEY, String(id));
-  } catch {
-    // Storage may be unavailable; the session then ends with the reload.
+  /** The server no longer knows the session: back to the login page, then on to the same place. */
+  expire(): void {
+    const wasSignedIn = this.signedIn();
+    const weiter = safeReturnUrl(this.router.url);
+    this.session.clear();
+    void this.router.navigate(['/anmelden'], { queryParams: weiter === '/' ? {} : { weiter } });
+    if (wasSignedIn) this.notify.info('Bitte melden Sie sich erneut an.', 'Sitzung abgelaufen');
   }
 }

@@ -3,6 +3,11 @@
   "private": true,
   "description": "Raumbuchung: Angular-Frontend und Express-Backend",
   "scripts": {
-    "start": "npm --prefix frontend start"
+    "setup": "npm --prefix backend ci && npm --prefix frontend ci",
+    "start": "npm --prefix frontend start",
+    "start:backend": "npm --prefix backend run dev",
+    "build": "npm --prefix frontend run build",
+    "demo:reset": "npm --prefix backend run demo:reset",
+    "test:backend": "npm --prefix backend test"
   }
 }

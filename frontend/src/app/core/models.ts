@@ -1,9 +1,9 @@
 export interface User {
   id: number;
   name: string;
-  role: string;
+  firstName: string;
+  department: string;
   isAdmin: boolean;
-  avatarUrl: string | null;
 }
 
 export interface Room {
@@ -32,7 +32,8 @@ export interface Booking {
 
 export interface BookingDraft {
   roomId: number;
-  date: Date;
+  /** Null while the date field is empty or holds no bookable day. */
+  date: Date | null;
   startTime: string; // "HH:mm"
   endTime: string;
   title: string;
@@ -64,6 +65,7 @@ export type AuditAction =
   | 'user_changed'
   | 'role_changed'
   | 'user_locked'
+  | 'password_reset'
   | 'room_created'
   | 'room_changed'
   | 'room_deleted';
@@ -85,7 +87,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   user_created: 'Benutzer angelegt',
   user_changed: 'Benutzer geändert',
   role_changed: 'Rolle geändert',
-  user_locked: 'Benutzer gesperrt',
+  user_locked: 'Konto gesperrt/entsperrt',
+  password_reset: 'Passwort geändert',
   room_created: 'Raum angelegt',
   room_changed: 'Raum geändert',
   room_deleted: 'Raum gelöscht',

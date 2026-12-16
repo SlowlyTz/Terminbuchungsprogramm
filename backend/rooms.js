@@ -1,15 +1,16 @@
 import { Router } from 'express';
 import { HttpError } from './errors.js';
+import { idParam, positiveInteger } from './validation.js';
 
 // Active equipment is joined here so listing rooms takes only one DB round trip.
-const selectRooms = `
+export const selectRooms = `
   SELECT r.room_id, r.name, r.capacity, r.floor, e.name AS equipment_name
   FROM rooms r
   LEFT JOIN room_equipment re ON re.room_id = r.room_id AND re.is_active = 1
   LEFT JOIN equipment e ON e.equipment_id = re.equipment_id AND e.is_active = 1
   WHERE r.is_active = 1`;
 
-function toRooms(rows) {
+export function toRooms(rows) {
   const rooms = new Map();
   for (const row of rows) {
     if (!rooms.has(row.room_id)) {
@@ -27,13 +28,6 @@ function toRooms(rows) {
     }
   }
   return [...rooms.values()];
-}
-
-function positiveInteger(value, name, max) {
-  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || Number(value) > max) {
-    throw new HttpError(400, 'INVALID_INPUT', `${name} muss eine positive ganze Zahl bis ${max} sein.`);
-  }
-  return Number(value);
 }
 
 function equipmentNames(value) {
@@ -73,7 +67,7 @@ export function createRoomsRouter(database) {
   });
 
   router.get('/:id', async (req, res) => {
-    const id = positiveInteger(req.params.id, 'id', 4294967295);
+    const id = idParam(req);
     const rows = await database.execute(
       `${selectRooms} AND r.room_id = ? ORDER BY e.name`,
       [id],

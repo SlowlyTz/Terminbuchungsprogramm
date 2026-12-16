@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { adminGuard, authGuard } from './core/auth.guard';
+import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
 
 /** Pages inside the application shell (sidebar, topbar, drawer). */
 const shellRoutes: Routes = [
@@ -15,6 +15,7 @@ const shellRoutes: Routes = [
   {
     path: 'verwaltung',
     canActivate: [adminGuard],
+    runGuardsAndResolvers: 'always',
     loadComponent: () => import('./pages/admin/admin').then((m) => m.Admin),
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'raeume' },
@@ -27,7 +28,7 @@ const shellRoutes: Routes = [
 ];
 
 export const routes: Routes = [
-  { path: 'anmelden', title: 'Anmelden – Raumbuchung', loadComponent: () => import('./pages/login/login').then((m) => m.Login) },
+  { path: 'anmelden', title: 'Anmelden – Raumbuchung', canActivate: [guestGuard], loadComponent: () => import('./pages/login/login').then((m) => m.Login) },
   {
     path: 'passwort-vergessen',
     title: 'Passwort vergessen – Raumbuchung',
@@ -36,6 +37,8 @@ export const routes: Routes = [
   {
     path: '',
     canActivate: [authGuard],
+    // Lets the error page check the session again once the server answers.
+    runGuardsAndResolvers: 'always',
     loadComponent: () => import('./layout/shell/shell').then((m) => m.Shell),
     children: shellRoutes,
   },

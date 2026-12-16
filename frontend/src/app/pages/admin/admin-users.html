@@ -6,6 +6,10 @@
   <p-button label="Neuer Benutzer" icon="pi pi-user-plus" routerLink="neu" />
 </div>
 
+@if (loading.error(); as text) {
+  <app-load-error [text]="text" (retry)="load()" />
+}
+
 <div class="filters">
   <div class="field">
     <label for="suche">Suche</label>
@@ -20,11 +24,10 @@
   </div>
 </div>
 
-<p-table [value]="users()" [rowHover]="true" responsiveLayout="stack" breakpoint="900px">
+<p-table dataKey="id" [value]="users()" [rowHover]="true" responsiveLayout="stack" breakpoint="900px">
   <ng-template #header>
     <tr>
-      <th scope="col">Name</th>
-      <th scope="col">E-Mail</th>
+      <th scope="col">Name und E-Mail</th>
       <th scope="col">Abteilung</th>
       <th scope="col">Rolle</th>
       <th scope="col">Status</th>
@@ -34,8 +37,12 @@
   </ng-template>
   <ng-template #body let-u>
     <tr [class.is-inactive]="!u.active">
-      <td><strong>{{ u.lastName }}, {{ u.firstName }}</strong></td>
-      <td>{{ u.email }}</td>
+      <td>
+        <div class="person">
+          <strong>{{ u.lastName }}, {{ u.firstName }}{{ isSelf(u) ? ' (Sie)' : '' }}</strong>
+          <span>{{ u.email }}</span>
+        </div>
+      </td>
       <td>{{ u.department }}</td>
       <td><p-tag [value]="roleLabel(u.role)" [severity]="u.role === 'admin' ? 'warn' : 'secondary'" [icon]="u.role === 'admin' ? 'pi pi-shield' : 'pi pi-user'" /></td>
       <td>
@@ -46,27 +53,38 @@
         }
       </td>
       <td>{{ u.lastLogin ? (u.lastLogin | date: 'dd.MM.y, HH:mm') + ' Uhr' : 'noch nie' }}</td>
-      <td class="actions">
-        <p-button label="Bearbeiten" icon="pi pi-pencil" severity="secondary" [outlined]="true" size="small" (onClick)="edit(u)" />
-        @if (u.active) {
-          <p-button label="Sperren" icon="pi pi-lock" severity="danger" [outlined]="true" size="small" (onClick)="toToggle.set(u)" />
-        } @else {
-          <p-button label="Entsperren" icon="pi pi-lock-open" severity="secondary" [outlined]="true" size="small" (onClick)="toToggle.set(u)" />
-        }
+      <td>
+        <div class="actions">
+          <p-button label="Bearbeiten" icon="pi pi-pencil" severity="secondary" [outlined]="true" size="small" (onClick)="edit(u)" />
+          @if (!isSelf(u)) {
+            <p-button label="Neues Passwort" icon="pi pi-key" severity="secondary" [outlined]="true" size="small" (onClick)="askReset(u)" />
+          }
+          @if (isSelf(u)) {
+            <span class="muted">Eigenes Konto, nicht sperrbar</span>
+          } @else if (u.active) {
+            <p-button label="Sperren" icon="pi pi-lock" severity="danger" [outlined]="true" size="small" (onClick)="askToggle(u)" />
+          } @else {
+            <p-button label="Entsperren" icon="pi pi-lock-open" severity="secondary" [outlined]="true" size="small" (onClick)="askToggle(u)" />
+          }
+        </div>
       </td>
     </tr>
   </ng-template>
   <ng-template #emptymessage>
     <tr>
-      <td colspan="7">
-        <app-empty-state
-          icon="pi pi-users"
-          title="Kein Benutzer passt zu den Filtern"
-          actionLabel="Filter zurücksetzen"
-          actionIcon="pi pi-filter-slash"
-          [compact]="true"
-          (action)="clearFilters()"
-        />
+      <td colspan="6">
+        @if (total() === 0) {
+          {{ loading.busy() ? 'Benutzer werden geladen …' : 'Keine Benutzer geladen.' }}
+        } @else {
+          <app-empty-state
+            icon="pi pi-users"
+            title="Kein Benutzer passt zu den Filtern"
+            actionLabel="Filter zurücksetzen"
+            actionIcon="pi pi-filter-slash"
+            [compact]="true"
+            (action)="clearFilters()"
+          />
+        }
       </td>
     </tr>
   </ng-template>
@@ -75,7 +93,7 @@
 <p-dialog
   header="Benutzer bearbeiten"
   [visible]="editing() !== null"
-  (visibleChange)="!$event && editing.set(null)"
+  (visibleChange)="!$event && closeEdit()"
   [modal]="true"
   [dismissableMask]="true"
   [draggable]="false"
@@ -102,33 +120,36 @@
 
     <div class="field">
       <label for="mail">E-Mail-Adresse</label>
-      <input pInputText id="mail" type="email" [ngModel]="d.email" (ngModelChange)="patch({ email: $event })">
-      @if (submitted() && !d.email.trim()) {
-        <small class="field__error"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Pflichtfeld.</small>
-      }
+      <input pInputText id="mail" type="email" [ngModel]="d.email" (ngModelChange)="patch({ email: $event })" [attr.aria-invalid]="emailError() ? 'true' : null" aria-describedby="mail-fehler">
+      <div id="mail-fehler" role="alert">
+        @if (emailError(); as text) {
+          <small class="field__error"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ text }}</small>
+        }
+      </div>
     </div>
 
     <div class="form__row">
       <div class="field">
         <label for="abteilung">Abteilung</label>
-        <p-select inputId="abteilung" [options]="departments" [ngModel]="d.department" (ngModelChange)="patch({ department: $event })" placeholder="Abteilung wählen" appendTo="body" styleClass="w-full" />
+        <p-select inputId="abteilung" [options]="departments()" [ngModel]="d.department" (ngModelChange)="patch({ department: $event })" placeholder="Abteilung wählen" appendTo="body" styleClass="w-full" />
       </div>
       <div class="field">
         <label for="benutzer-rolle">Rolle</label>
-        <p-select inputId="benutzer-rolle" [options]="roleChoices" optionLabel="label" optionValue="value" [ngModel]="d.role" (ngModelChange)="patch({ role: $event })" appendTo="body" styleClass="w-full" />
+        <p-select inputId="benutzer-rolle" [options]="roleChoices" optionLabel="label" optionValue="value" [ngModel]="d.role" (ngModelChange)="patch({ role: $event })" [disabled]="isSelf(editing())" appendTo="body" styleClass="w-full" />
+        @if (isSelf(editing())) {
+          <small class="muted">Die eigene Rolle kann nur eine andere Person mit Admin-Rechten ändern.</small>
+        }
       </div>
     </div>
 
-    @if (losingOwnAdmin()) {
-      <p-message severity="warn" icon="pi pi-exclamation-triangle">
-        Ohne Admin-Rechte verlieren Sie den Zugang zur Verwaltung.
-      </p-message>
+    @if (saving.error(); as text) {
+      <p-message severity="error" role="alert">{{ text }}</p-message>
     }
   }
 
   <ng-template #footer>
-    <p-button label="Abbrechen" severity="secondary" [outlined]="true" (onClick)="editing.set(null)" />
-    <p-button label="Speichern" icon="pi pi-check" (onClick)="save()" />
+    <p-button label="Abbrechen" severity="secondary" [outlined]="true" [disabled]="saving.busy()" (onClick)="closeEdit()" />
+    <p-button label="Speichern" icon="pi pi-check" [loading]="saving.busy()" (onClick)="save()" />
   </ng-template>
 </p-dialog>
 
@@ -149,13 +170,48 @@
     } @else {
       <p>Die Person kann sich wieder anmelden.</p>
     }
+    @if (toggling.error(); as text) {
+      <p-message severity="error" role="alert">{{ text }}</p-message>
+    }
   }
   <ng-template #footer>
-    <p-button label="Abbrechen" severity="secondary" [outlined]="true" (onClick)="toToggle.set(null)" />
+    <p-button label="Abbrechen" severity="secondary" [outlined]="true" [disabled]="toggling.busy()" (onClick)="toToggle.set(null)" />
     <p-button
       [label]="toToggle()?.active ? 'Ja, sperren' : 'Ja, entsperren'"
       [severity]="toToggle()?.active ? 'danger' : 'primary'"
+      [loading]="toggling.busy()"
       (onClick)="confirmToggle()"
     />
+  </ng-template>
+</p-dialog>
+
+<!-- Only the buttons close it, so the password is not lost by a click beside the dialog. -->
+<p-dialog
+  [header]="newPassword() ? 'Neues Passwort vergeben' : 'Neues Passwort vergeben?'"
+  [visible]="resetFor() !== null"
+  (visibleChange)="!$event && closeReset()"
+  [modal]="true"
+  [draggable]="false"
+  [style]="{ width: '32rem' }"
+  [breakpoints]="{ '640px': '95vw' }"
+>
+  @if (resetFor(); as u) {
+    @if (newPassword(); as password) {
+      <app-one-time-password [password]="password" [name]="u.firstName + ' ' + u.lastName" />
+    } @else {
+      <p><strong>{{ u.firstName }} {{ u.lastName }}</strong> · {{ u.department }} · {{ u.email }}</p>
+      <p>Das bisherige Passwort gilt danach nicht mehr, und die Person wird überall abgemeldet.</p>
+      @if (resetting.error(); as text) {
+        <p-message severity="error" role="alert">{{ text }}</p-message>
+      }
+    }
+  }
+  <ng-template #footer>
+    @if (newPassword()) {
+      <p-button label="Fertig" icon="pi pi-check" (onClick)="closeReset()" />
+    } @else {
+      <p-button label="Abbrechen" severity="secondary" [outlined]="true" [disabled]="resetting.busy()" (onClick)="closeReset()" />
+      <p-button label="Passwort vergeben" icon="pi pi-key" [loading]="resetting.busy()" (onClick)="confirmReset()" />
+    }
   </ng-template>
 </p-dialog>

@@ -3,7 +3,7 @@
     <h1>Meine Buchungen</h1>
   </header>
 
-  <p-table [value]="bookings()" [rowHover]="true" responsiveLayout="stack" breakpoint="768px">
+  <p-table [value]="bookings()" dataKey="id" [rowHover]="true" responsiveLayout="stack" breakpoint="768px">
     <ng-template #header>
       <tr>
         <th scope="col">Datum</th>
@@ -15,9 +15,9 @@
       </tr>
     </ng-template>
     <ng-template #body let-b>
-      <tr class="row" [class.is-past]="isPast(b)" (click)="detail.set(b)">
+      <tr class="row" [class.is-past]="isPast(b)" (click)="dialogs.show(b)">
         <td>
-          <button type="button" class="row__open" (click)="detail.set(b)" [attr.aria-label]="'Details zu ' + b.title + ' anzeigen'">
+          <button type="button" class="row__open" (click)="$event.stopPropagation(); dialogs.show(b)" [attr.aria-label]="'Details zu ' + b.title + ' anzeigen'">
             {{ b.start | date: 'EEEE, d. MMMM y' }}
           </button>
         </td>
@@ -45,8 +45,8 @@
         <td class="actions" (click)="$event.stopPropagation()">
           @if (!isPast(b)) {
             <div class="actions__buttons">
-              <p-button label="Bearbeiten" icon="pi pi-pencil" severity="secondary" [outlined]="true" size="small" (onClick)="editing.set(b)" />
-              <p-button label="Stornieren" icon="pi pi-trash" severity="danger" [outlined]="true" size="small" (onClick)="toCancel.set(b)" />
+              <p-button label="Bearbeiten" icon="pi pi-pencil" severity="secondary" [outlined]="true" size="small" (onClick)="dialogs.edit(b)" />
+              <p-button label="Stornieren" icon="pi pi-trash" severity="danger" [outlined]="true" size="small" (onClick)="dialogs.cancel(b)" />
             </div>
           }
         </td>
@@ -68,29 +68,5 @@
     </ng-template>
   </p-table>
 
-  <app-booking-detail
-    [booking]="detail()"
-    [showActions]="true"
-    (close)="detail.set(null)"
-    (edit)="startEdit($event)"
-    (cancel)="askCancel($event)"
-  />
-
-  <app-booking-edit [booking]="editing()" (close)="editing.set(null)" (saved)="onSaved($event)" />
-
-  <p-dialog header="Buchung stornieren?" [visible]="toCancel() !== null" (visibleChange)="!$event && toCancel.set(null)" [modal]="true" [dismissableMask]="true" [draggable]="false" [style]="{ width: '30rem' }" [breakpoints]="{ '600px': '95vw' }">
-    @if (toCancel(); as b) {
-      <p>
-        <strong>{{ b.title }}</strong><br>
-        Raum {{ roomName(b.roomId) }}, {{ b.start | date: 'EEE d.MM.' }}, {{ b.start | date: 'HH:mm' }}–{{ b.end | date: 'HH:mm' }} Uhr
-      </p>
-      @if (invitedCount(b) > 0) {
-        <p>{{ invitedCount(b) }} eingeladene {{ invitedCount(b) === 1 ? 'Person wird' : 'Personen werden' }} informiert.</p>
-      }
-    }
-    <ng-template #footer>
-      <p-button label="Zurück" severity="secondary" [outlined]="true" (onClick)="toCancel.set(null)" />
-      <p-button label="Ja, stornieren" severity="danger" (onClick)="confirmCancel()" />
-    </ng-template>
-  </p-dialog>
+  <app-booking-dialogs #dialogs />
 </div>

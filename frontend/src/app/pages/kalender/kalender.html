@@ -14,10 +14,11 @@
           [options]="rooms()"
           optionLabel="name"
           [ngModel]="room()"
-          (ngModelChange)="onRoomChange($event)"
+          (ngModelChange)="roomId.set($event.id)"
           [filter]="true"
           filterBy="name"
           filterPlaceholder="Raumname eingeben …"
+          emptyFilterMessage="Kein Raum gefunden"
           placeholder="Raum auswählen"
           [disabled]="rooms().length === 0"
           [autofocusFilter]="true"
@@ -27,7 +28,7 @@
           <ng-template #item let-r>
             <div class="room-option">
               <span class="room-option__name">{{ r.name }}</span>
-              <span class="room-option__meta">{{ r.floor }} · bis {{ r.capacity }} Personen · {{ r.equipment.join(', ') }}</span>
+              <span class="room-option__meta">{{ roomMeta(r) }}</span>
             </div>
           </ng-template>
         </p-select>
@@ -52,7 +53,7 @@
         <label for="kapazitaet">Mindestgröße</label>
         <p-select
           inputId="kapazitaet"
-          [options]="capacityOptions"
+          [options]="capacityOptions()"
           optionLabel="label"
           optionValue="value"
           [ngModel]="minCapacity()"
@@ -85,7 +86,9 @@
       </div>
     </div>
 
-    @if (rooms().length === 0) {
+    @if (totalRooms() === 0) {
+      <app-empty-state icon="pi pi-building" title="Es sind noch keine Räume angelegt" [compact]="true" />
+    } @else if (rooms().length === 0) {
       <app-empty-state
         icon="pi pi-filter-slash"
         title="Kein Raum passt zu den Filtern"
@@ -111,13 +114,13 @@
         </div>
         <div class="calendar__nav" role="group" aria-label="Zeitraum wechseln">
           @if (isMobile()) {
-            <p-button icon="pi pi-chevron-left" label="Vortag" [outlined]="true" severity="secondary" size="small" (onClick)="previousDay()" />
+            <p-button icon="pi pi-chevron-left" label="Vortag" [outlined]="true" severity="secondary" size="small" [disabled]="!canGoBack()" (onClick)="previousDay()" />
             <p-button label="Heute" [outlined]="true" severity="secondary" size="small" (onClick)="today()" />
-            <p-button icon="pi pi-chevron-right" iconPos="right" label="Folgetag" [outlined]="true" severity="secondary" size="small" (onClick)="nextDay()" />
+            <p-button icon="pi pi-chevron-right" iconPos="right" label="Folgetag" [outlined]="true" severity="secondary" size="small" [disabled]="!canGoOn()" (onClick)="nextDay()" />
           } @else {
-            <p-button icon="pi pi-chevron-left" label="Vorherige Woche" [outlined]="true" severity="secondary" size="small" (onClick)="previousWeek()" />
+            <p-button icon="pi pi-chevron-left" label="Vorherige Woche" [outlined]="true" severity="secondary" size="small" [disabled]="!canGoBack()" (onClick)="previousWeek()" />
             <p-button label="Heute" [outlined]="true" severity="secondary" size="small" (onClick)="today()" />
-            <p-button icon="pi pi-chevron-right" iconPos="right" label="Nächste Woche" [outlined]="true" severity="secondary" size="small" (onClick)="nextWeek()" />
+            <p-button icon="pi pi-chevron-right" iconPos="right" label="Nächste Woche" [outlined]="true" severity="secondary" size="small" [disabled]="!canGoOn()" (onClick)="nextWeek()" />
             <span
               class="calendar__keys"
               tabindex="0"
@@ -137,7 +140,7 @@
         [currentUserId]="user().id"
         [highlightId]="highlightId()"
         (rangeSelected)="startDraft($event)"
-        (bookingSelected)="detail.set($event)"
+        (bookingSelected)="dialogs.show($event)"
       />
     </section>
   } @else if (rooms().length > 0) {
@@ -148,148 +151,6 @@
     />
   }
 
-  <app-booking-detail [booking]="detail()" (close)="detail.set(null)" />
-
-  <p-dialog
-    [header]="'Neue Buchung in Raum ' + (draft() ? roomName(draft()!.roomId) : '')"
-    [visible]="dialogOpen()"
-    (visibleChange)="!$event && cancelDraft()"
-    [modal]="true"
-    [dismissableMask]="true"
-    [draggable]="false"
-    position="top"
-    [style]="{ width: '36rem' }"
-    [breakpoints]="{ '640px': '95vw' }"
-    styleClass="booking-dialog"
-  >
-    @if (draft(); as d) {
-      <p class="form__date"><i class="pi pi-calendar" aria-hidden="true"></i> {{ d.date | date: 'EEEE, d. MMMM y' }}</p>
-
-      <div class="field">
-        <label for="titel">Titel der Besprechung <span class="optional">optional</span></label>
-        <input pInputText id="titel" class="w-full" [ngModel]="d.title" (ngModelChange)="patchDraft({ title: $event })" placeholder="z. B. Monatsabschluss" autofocus>
-      </div>
-
-      <div class="form__row">
-        <div class="field">
-          <label for="von">Von</label>
-          <p-datepicker
-            inputId="von"
-            [ngModel]="startPick()"
-            (ngModelChange)="setStart($event)"
-            [timeOnly]="true"
-            hourFormat="24"
-            [stepMinute]="15"
-            appendTo="body"
-            styleClass="w-full"
-            inputStyleClass="time-input"
-          />
-        </div>
-        <div class="field">
-          <label for="bis">Bis</label>
-          <p-datepicker
-            inputId="bis"
-            [ngModel]="endPick()"
-            (ngModelChange)="setEnd($event)"
-            [timeOnly]="true"
-            hourFormat="24"
-            [stepMinute]="15"
-            appendTo="body"
-            styleClass="w-full"
-            inputStyleClass="time-input"
-          />
-        </div>
-      </div>
-
-      @if (draftInvalid()) {
-        <p-message severity="warn">Die Endzeit muss nach der Startzeit liegen.</p-message>
-      }
-      @if (conflict(); as c) {
-        <p-message severity="error">
-          Bereits belegt: „{{ c.title }}“, {{ c.start | date: 'HH:mm' }}–{{ c.end | date: 'HH:mm' }} Uhr ({{ c.userName }}).
-        </p-message>
-      }
-
-      <div class="field">
-        <label for="teilnehmer">Teilnehmer vor Ort</label>
-        <p-autocomplete
-          inputId="teilnehmer"
-          [ngModel]="d.invitees"
-          (ngModelChange)="setInvitees($event)"
-          [suggestions]="suggestions()"
-          (completeMethod)="searchInvitees($event)"
-          optionLabel="name"
-          [multiple]="true"
-          [dropdown]="true"
-          [forceSelection]="true"
-          [minLength]="1"
-          placeholder="Name eingeben …"
-          appendTo="body"
-          styleClass="w-full"
-        >
-          <ng-template #item let-i>
-            <div class="invitee-option">
-              <span>{{ i.name }}</span>
-              <span class="invitee-option__meta">{{ i.department }}</span>
-            </div>
-          </ng-template>
-        </p-autocomplete>
-        <small class="seats" [class.seats--full]="roomFull()" aria-live="polite">
-          <i class="pi pi-users" aria-hidden="true"></i>
-          {{ seatsTaken() }} von {{ seatCapacity() }} Plätzen belegt, Sie eingerechnet
-          @if (d.online) {
-            <span class="seats__online">· {{ d.onlineInvitees.length }} online</span>
-          }
-        </small>
-      </div>
-
-      <app-collapsible title="Weitere Angaben" hint="optional" class="form__more" [(open)]="moreOpen">
-        <div class="online">
-          <div class="online__text">
-            <label for="online">Auch per Videokonferenz verfügbar</label>
-            <small>
-              @if (onlineLocked()) {
-                Zum Ausschalten erst die Online-Teilnehmenden entfernen.
-              } @else {
-                Online-Teilnehmende belegen keinen Platz im Raum.
-              }
-            </small>
-          </div>
-          <p-toggleswitch inputId="online" [ngModel]="d.online" (ngModelChange)="setOnline($event)" [disabled]="onlineLocked()" />
-        </div>
-
-        @if (d.online) {
-          <div class="field online__people">
-            <label for="online-teilnehmer">Online zugeschaltet</label>
-            <p-autocomplete
-              inputId="online-teilnehmer"
-              [ngModel]="d.onlineInvitees"
-              (ngModelChange)="setOnlineInvitees($event)"
-              [suggestions]="suggestions()"
-              (completeMethod)="searchInvitees($event)"
-              optionLabel="name"
-              [multiple]="true"
-              [dropdown]="true"
-              [forceSelection]="true"
-              [minLength]="1"
-              placeholder="Name eingeben …"
-              appendTo="body"
-              styleClass="w-full"
-            >
-              <ng-template #item let-i>
-                <div class="invitee-option">
-                  <span>{{ i.name }}</span>
-                  <span class="invitee-option__meta">{{ i.department }}</span>
-                </div>
-              </ng-template>
-            </p-autocomplete>
-          </div>
-        }
-      </app-collapsible>
-    }
-    <ng-template #footer>
-      <p-button label="Abbrechen" severity="secondary" [outlined]="true" (onClick)="cancelDraft()" />
-      <p-button label="Buchen" icon="pi pi-check" [disabled]="draftInvalid()" (onClick)="book()" />
-    </ng-template>
-  </p-dialog>
+  <app-booking-dialogs #dialogs (saved)="showBooking($event)" />
+  <app-booking-create (booked)="showBooking($event)" />
 </div>

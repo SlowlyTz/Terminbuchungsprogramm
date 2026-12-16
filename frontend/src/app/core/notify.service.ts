@@ -1,24 +1,20 @@
 import { Injectable, inject } from '@angular/core';
 import { MessageService } from '@openng/optimus-ui/api';
 
+import { Session } from './session';
+
 /** Thin wrapper so every page raises toasts the same way. */
 @Injectable({ providedIn: 'root' })
 export class Notify {
   private readonly messages = inject(MessageService);
 
-  success(detail: string, summary = 'Erledigt'): void {
-    this.messages.add({ severity: 'success', summary, detail, life: 4000 });
+  constructor() {
+    // Toasts may name bookings or people; they must not outlive the session.
+    inject(Session).onReset(() => this.messages.clear());
   }
 
-  /** Success toast with a "Rückgängig" button (rendered in app.ts); `undo` runs at most once. */
-  successWithUndo(detail: string, summary: string, undo: () => void): void {
-    let done = false;
-    const once = () => {
-      if (done) return;
-      done = true;
-      undo();
-    };
-    this.messages.add({ severity: 'success', summary, detail, life: 6000, data: { undo: once } });
+  success(detail: string, summary = 'Erledigt'): void {
+    this.messages.add({ severity: 'success', summary, detail, life: 4000 });
   }
 
   info(detail: string, summary = 'Hinweis'): void {

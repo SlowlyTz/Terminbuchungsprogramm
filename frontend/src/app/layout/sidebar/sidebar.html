@@ -37,12 +37,10 @@
       aria-haspopup="menu"
       aria-label="Profilmenü öffnen"
     >
-      <p-avatar [label]="initials()" [image]="user().avatarUrl ?? undefined" shape="circle" size="large" />
+      <p-avatar [label]="initials()" shape="circle" size="large" />
       <span class="sidebar__profile-text">
-        <span class="sidebar__profile-name">
-          {{ user().name }}
-        </span>
-        <span class="sidebar__profile-role">{{ user().role }}</span>
+        <span class="sidebar__profile-name">{{ user().name }}</span>
+        <span class="sidebar__profile-role">{{ roleText() }}</span>
       </span>
       <i class="pi pi-angle-up" aria-hidden="true"></i>
     </button>

@@ -1,13 +1,14 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { MenuItem } from '@openng/optimus-ui/api';
 import { AvatarModule } from '@openng/optimus-ui/avatar';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { MenuModule } from '@openng/optimus-ui/menu';
 
+import { toApiError } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
-import { BootService } from '../../core/boot.service';
 import { NotificationService } from '../../core/notification.service';
+import { Notify } from '../../core/notify.service';
 import { ThemeService } from '../../core/theme.service';
 
 interface NavItem {
@@ -25,8 +26,7 @@ interface NavItem {
 })
 export class Sidebar {
   private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
-  private readonly boot = inject(BootService);
+  private readonly notify = inject(Notify);
   readonly theme = inject(ThemeService);
   readonly notifications = inject(NotificationService);
 
@@ -34,6 +34,7 @@ export class Sidebar {
   readonly close = output<void>();
 
   readonly user = this.auth.user;
+  readonly roleText = this.auth.roleText;
   readonly initials = this.auth.initials;
 
   /** Drives the icon animation; toggled on every theme switch. */
@@ -69,11 +70,12 @@ export class Sidebar {
   }
 
   /** Signing out is harmless and quickly undone, so it needs no confirmation. */
-  logout(): void {
-    this.auth.logout();
-    // So the next sign-in shows the loading skeleton again.
-    this.boot.reset();
-    this.router.navigate(['/anmelden']);
+  async logout(): Promise<void> {
+    try {
+      await this.auth.logout();
+    } catch (e) {
+      this.notify.error(`Sie sind noch angemeldet. ${toApiError(e).message}`, 'Abmelden nicht möglich');
+    }
   }
 
   toggleTheme(): void {
