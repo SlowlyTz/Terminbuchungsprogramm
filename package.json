@@ -8,6 +8,7 @@
     "start:backend": "npm --prefix backend run dev",
     "build": "npm --prefix frontend run build",
     "demo:reset": "npm --prefix backend run demo:reset",
-    "test:backend": "npm --prefix backend test"
+    "test:backend": "npm --prefix backend test",
+    "create-admin": "npm --prefix backend run create-admin --"
   }
 }

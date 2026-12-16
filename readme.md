@@ -32,8 +32,14 @@ sudo mariadb < db/010_init_db.sql
 for file in db/02*.sql; do sudo mariadb < "$file"; done   # Testdaten, nur einmal laden
 sudo mariadb < db/030_app.sql
 sudo mariadb -e "CREATE USER raumbuchung@localhost IDENTIFIED BY '<passwort>';
-GRANT SELECT, INSERT, UPDATE, DELETE ON raumbuchung.* TO raumbuchung@localhost;"
+GRANT SELECT, INSERT, UPDATE, DELETE ON raumbuchung.* TO raumbuchung@localhost;
+CREATE USER raumbuchung@127.0.0.1 IDENTIFIED BY '<passwort>';
+GRANT SELECT, INSERT, UPDATE, DELETE ON raumbuchung.* TO raumbuchung@127.0.0.1;"
 ```
+
+Das Backend verbindet sich per TCP mit `127.0.0.1`. Ist in MariaDB `skip-name-resolve`
+aktiv, passt dazu nur der zweite Benutzer; ohne ihn antwortet jede Anfrage mit
+`DATABASE_UNAVAILABLE`.
 
 `010` und `030` lassen sich gefahrlos wiederholen. Ohne die Testdaten fehlen auch
 Rollen, Abteilungen und das erste Admin-Konto.
@@ -98,8 +104,19 @@ pm2 start ecosystem.config.cjs    # später: pm2 restart terminbuchung
 ```
 
 - `SESSION_SECRET` ist Pflicht, sonst startet das Backend nicht.
+- Erstes Admin-Konto ohne Testdaten anlegen (gibt ein Startpasswort aus; mit einer
+  vorhandenen Adresse wird das Konto zum Admin, entsperrt und neu verschlüsselt):
+
+  ```bash
+  npm run create-admin -- vorname.nachname@firma.de Vorname Nachname
+  ```
+
+- Läuft nginx auf demselben Rechner, `HOST=127.0.0.1` in `backend/.env` setzen. Sonst
+  ist Port 3000 direkt erreichbar, und ein Client kann über `X-Forwarded-For` die
+  Begrenzung der Fehlversuche pro IP-Adresse umgehen.
 - Mit echten Daten `DEMO_MODE=false` und andere Passwörter: Im Demo-Modus zeigt die
-  Login-Seite Zugangsdaten für ein Admin-Konto.
+  Login-Seite Zugangsdaten für ein Admin-Konto. Eine öffentlich erreichbare Demo kann
+  daher jeder als Admin verändern; `npm run demo:reset` stellt sie wieder her.
 - HTTPS übernimmt ein Reverse Proxy, der Host und Protokoll weitergibt. Beispiel nginx:
 
 ```nginx

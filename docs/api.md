@@ -78,7 +78,9 @@ Regeln für Buchungen:
 - Buchungen im selben Raum überschneiden sich nie, auch nicht bei gleichzeitigen
   Anfragen. Direkt aneinandergrenzende Buchungen sind erlaubt.
 - Organisator und `inviteeIds` müssen in den Raum passen; online Zugeschaltete
-  zählen nicht.
+  zählen nicht. Beim Ändern wird das nur geprüft, wenn der Raum wechselt oder mehr
+  Personen im Raum sitzen sollen; eine nachträglich verkleinerte Kapazität sperrt
+  bestehende Buchungen also nicht.
 - Ändern und absagen dürfen nur der Organisator und Admins.
 - Ändern sich Raum oder Zeit, werden alle Eingeladenen erneut gefragt.
 - Ein leerer Titel wird zu „Besprechung“. Ohne `online` wird `onlineInviteeIds`
@@ -101,7 +103,7 @@ Filter für `GET /rooms`, kombinierbar:
 | `POST /admin/users` | `{ firstName, lastName, email, department, role }` → 201 `{ user, initialPassword }` |
 | `PUT /admin/users/:id` | gleicher Body → `AdminUser` |
 | `PUT /admin/users/:id/active` | `{ active }` → `AdminUser`; Entsperren setzt auch Fehlversuche zurück |
-| `POST /admin/users/:id/password` | `{ initialPassword }`, beendet alle Sitzungen der Person |
+| `POST /admin/users/:id/password` | ohne Body → `{ initialPassword }`, beendet alle Sitzungen der Person |
 | `GET /admin/audit` | die neuesten 1000 Protokolleinträge |
 
 Das Startpasswort steht nur in dieser einen Antwort und muss persönlich
