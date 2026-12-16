@@ -69,7 +69,8 @@ function readInput(req) {
   if (end <= start) throw invalidInput('Das Ende muss nach dem Beginn liegen.');
   const online = boolean(input.online, 'online', false);
   const inviteeIds = idList(input.inviteeIds, 'inviteeIds');
-  const onlineIds = idList(input.onlineInviteeIds, 'onlineInviteeIds');
+  // Without a video conference the online list is ignored, as documented in docs/api.md.
+  const onlineIds = online ? idList(input.onlineInviteeIds, 'onlineInviteeIds') : [];
   if (inviteeIds.some((userId) => onlineIds.includes(userId))) {
     throw invalidInput('Eine Person kann nicht gleichzeitig im Raum und online teilnehmen.');
   }
@@ -80,7 +81,7 @@ function readInput(req) {
     title: text(input.title, 'Titel', 200, { optional: true }) || DEFAULT_TITLE,
     online,
     inviteeIds,
-    onlineInviteeIds: online ? onlineIds : [],
+    onlineInviteeIds: onlineIds,
   };
 }
 
@@ -313,7 +314,11 @@ export function createBookingsRouter(database, { clock = () => new Date() } = {}
       if (timeChanged) checkTime(input, now, { startUnchanged });
       const room = roomChanged ? requireRoom(rooms, input.roomId) : rooms.get(input.roomId);
       if (timeChanged || roomChanged) await checkConflict(tx, input, meetingId);
-      checkSeats(room, input.inviteeIds);
+      // An admin may have lowered the capacity since: unchanged or smaller groups stay editable.
+      const [{ seated }] = await tx.execute(
+        'SELECT COUNT(*) AS seated FROM booking_participants WHERE meeting_id = ? AND is_active = 1 AND is_online = 0',
+        [meetingId]);
+      if (roomChanged || input.inviteeIds.length > seated) checkSeats(room, input.inviteeIds);
       await replaceVersion(tx, booking, {
         room_id: input.roomId, starts_at: input.start, ends_at: input.end, title: input.title, is_online: input.online,
       }, req.user);

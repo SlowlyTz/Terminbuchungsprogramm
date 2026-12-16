@@ -346,6 +346,24 @@ describe('API with MariaDB', { skip: skipReason() }, () => {
     await agent.post('/api/bookings').send(full).expect(201);
   });
 
+  test('a lowered room capacity keeps existing bookings editable', async () => {
+    const agent = await signIn();
+    const booking = draft({ roomId: 1, inviteeIds: [1, 2] });
+    const { id } = (await agent.post('/api/bookings').send(booking).expect(201)).body;
+    await database.execute('UPDATE rooms SET capacity = 1 WHERE room_id = 1');
+    await agent.put(`/api/bookings/${id}`).send({ ...booking, title: 'Neuer Titel' }).expect(200);
+    await expectError(agent.put(`/api/bookings/${id}`).send({ ...booking, inviteeIds: [1, 2, 3] }), 400, 'ROOM_FULL');
+    await agent.put(`/api/bookings/${id}`).send({ ...booking, inviteeIds: [1] }).expect(200);
+  });
+
+  test('online invitees are ignored without a video conference', async () => {
+    const agent = await signIn();
+    const created = await agent.post('/api/bookings')
+      .send(draft({ inviteeIds: [1], online: false, onlineInviteeIds: [1, 2] })).expect(201);
+    assert.deepEqual(created.body.invitees.map((person) => person.id), [1]);
+    assert.deepEqual(created.body.onlineInvitees, []);
+  });
+
   test('invalid booking input is rejected', async () => {
     const agent = await signIn();
     const invalid = [

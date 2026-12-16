@@ -6,9 +6,11 @@ import { deleteExpiredSessions } from './sessions.js';
 const database = createDatabase();
 const app = createApp({ database });
 const port = Number(process.env.PORT) || 3000;
+// Behind a reverse proxy on the same machine, HOST=127.0.0.1 keeps the port off the network.
+const host = process.env.HOST || undefined;
 
-const server = app.listen(port, () => {
-  console.log(`Terminbuchung backend listening on port ${port}`);
+const server = app.listen(port, host, () => {
+  console.log(`Terminbuchung backend listening on ${host ?? 'all interfaces'}, port ${port}`);
 });
 
 if (process.env.DB_USER && process.env.DB_NAME) {
